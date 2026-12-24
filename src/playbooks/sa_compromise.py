@@ -9,7 +9,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from ..clients.gcp import get_iam_client, get_publisher, get_resource_manager_client
+from ..clients.gcp import get_iam_client, get_publisher
 from ..core.audit_logger import AuditAction, get_audit_logger
 from ..core.config import config
 from ..core.event_normalizer import UnifiedIncident
@@ -27,14 +27,6 @@ HIGH_RISK_METHODS = [
     "UndeleteServiceAccountKey",
     "CreateServiceAccount",
     "UploadServiceAccountKey",
-]
-
-CRITICAL_ROLES = [
-    "roles/editor",
-    "roles/owner",
-    "roles/admin",
-    "roles/storage.admin",
-    "roles/compute.admin",
 ]
 
 
@@ -91,8 +83,7 @@ class SACompromise:
                         span.set_attribute("risk_score", score)
                         self._disable_keys(sa_email)
                         audit.log(AuditAction.REVOKE_SA_KEYS, sa_email)
-                        self._remove_critical_roles(sa_email)
-                        audit.log(AuditAction.REMOVE_IAM_BINDINGS, sa_email)
+                        logger.warning("Analyst must review IAM bindings for %s", sa_email)
                         self._send_alert(sa_email, payload.authentication_info.principal_email, int(score))
                         self._notify_slack(sa_email, action, caller_ip, score, decision, intel_report)
                     return True
@@ -125,9 +116,9 @@ class SACompromise:
                 },
                 {
                     "step": 3,
-                    "action": "remove_critical_roles",
+                    "action": "manual_role_review",
                     "target": sa_email,
-                    "details": "Remove critical project-level IAM roles bound to the service account.",
+                    "details": "Analyst must review project-level roles separately.",
                 },
                 {
                     "step": 4,
@@ -157,23 +148,6 @@ class SACompromise:
                 logger.info(f"Disabled SA key: {key.name}")
 
     @staticmethod
-    def _remove_critical_roles(sa_email: str) -> None:
-        rm_client = get_resource_manager_client()
-        project_name = f"projects/{config.project_id}"
-        policy = rm_client.get_iam_policy(request={"resource": project_name})
-
-        member = f"serviceAccount:{sa_email}"
-        changed = False
-        for binding in policy.bindings:
-            if binding.role in CRITICAL_ROLES and member in binding.members:
-                binding.members.remove(member)
-                changed = True
-
-        if changed:
-            rm_client.set_iam_policy(request={"resource": project_name, "policy": policy})
-            logger.info(f"Removed critical roles for {sa_email}")
-
-    @staticmethod
     def _send_alert(sa_email: str, principal_email: str, risk_score: int) -> None:
         if not config.alert_topic:
             logger.warning("ALERT_TOPIC not configured — skipping alert")
@@ -189,7 +163,8 @@ class SACompromise:
             "triggered_by": principal_email,
             "risk_score": risk_score,
             "timestamp": datetime.now(UTC).isoformat(),
-            "actions_taken": ["keys_disabled", "critical_roles_removed"],
+            "actions_taken": ["keys_disabled"],
+            "manual_review": "project IAM bindings",
         }
         publisher.publish(topic_path, json.dumps(alert).encode("utf-8"))
         logger.info(f"Published SA compromise alert for {sa_email}")
@@ -209,7 +184,7 @@ class SACompromise:
             incident_data = {
                 "id": f"SA-{sa_email}-{action}",
                 "severity": "CRITICAL" if decision == "AUTO_ISOLATE" else "HIGH",
-                "title": f"Service Account Compromise Deteced: {action}",
+                "title": f"Service account compromise {action} - review IAM bindings",
                 "description": f"Suspicious Action: {action}\nService Account: {sa_email}\nSource IP: {ip}\nRisk Score: {score}",  # noqa: E501
                 "decision": decision,
                 "intel_summary": intel_report,

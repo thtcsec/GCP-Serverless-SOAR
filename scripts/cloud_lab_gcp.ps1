@@ -71,24 +71,32 @@ function Invoke-Verify {
     finally { Pop-Location }
 }
 
+function Invoke-SoarPreviewRequest {
+    param($Ctx, [string]$PayloadPath)
+    $uri = gcloud functions describe $Fn --project=$($Ctx.ProjectId) --region=$($Ctx.Region) --gen2 --format="value(serviceConfig.uri)"
+    if ($LASTEXITCODE -ne 0 -or $uri -notmatch '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.run\.app/?$') {
+        Write-Fail "Cannot verify Cloud Run destination"
+    }
+    $token = gcloud auth print-identity-token
+    if ($LASTEXITCODE -ne 0 -or -not $token) { Write-Fail "Identity token unavailable" }
+    try {
+        $response = Invoke-WebRequest -Uri $uri -Method Post -InFile $PayloadPath -ContentType 'application/json' -Headers @{Authorization="Bearer $token"} -MaximumRedirection 0 -ErrorAction Stop
+        Write-Ok "HTTP $($response.StatusCode)"
+    }
+    catch { Write-Fail "Preview failed. Response body suppressed." }
+}
+
 function Invoke-DryRun {
     param($Ctx)
     Write-Step "Invoke dry-run qua HTTP"
     Push-Location $TfDir
     try {
-        $url = terraform output -raw cloud_function_url
-        $token = gcloud auth print-identity-token
         $payloadPath = Join-Path $TfDir "test-event-gcp-dryrun.json"
         if (-not (Test-Path $payloadPath)) { Write-Fail "Thieu $payloadPath" }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        curl.exe -s -X POST $url `
-            -H "Authorization: Bearer $token" `
-            -H "Content-Type: application/json" `
-            -d "@$payloadPath" `
-            -o out-gcp-dryrun.json
+        Invoke-SoarPreviewRequest $Ctx $payloadPath
         $sw.Stop()
         Write-Ok "HTTP wall: $([math]::Round($sw.Elapsed.TotalMilliseconds, 2)) ms"
-        Get-Content out-gcp-dryrun.json
     }
     finally { Pop-Location }
 }
@@ -98,13 +106,10 @@ function Invoke-Benchmark {
     Write-Step "Benchmark x$N"
     Push-Location $TfDir
     try {
-        $url = terraform output -raw cloud_function_url
-        $token = gcloud auth print-identity-token
         $payloadPath = Join-Path $TfDir "test-event-gcp-dryrun.json"
         for ($i = 1; $i -le $N; $i++) {
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            curl.exe -s -X POST $url -H "Authorization: Bearer $token" `
-                -H "Content-Type: application/json" -d "@$payloadPath" -o "out-gcp-bench-$i.json" | Out-Null
+            Invoke-SoarPreviewRequest $Ctx $payloadPath
             $sw.Stop()
             Write-Host "  Run $i : $([math]::Round($sw.Elapsed.TotalMilliseconds, 2)) ms"
         }

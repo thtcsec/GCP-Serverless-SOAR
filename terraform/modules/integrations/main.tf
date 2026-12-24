@@ -20,11 +20,18 @@ resource "google_service_account" "integration_sa" {
   description  = "Service account for SOAR Slack/Jira/SIEM integration Cloud Functions"
 }
 
-# Secret Manager access — read webhook URLs, API tokens
-resource "google_project_iam_member" "integration_secret_accessor" {
-  project = var.project_id
-  role    = "roles/secretmanager.secretAccessor"
-  member  = "serviceAccount:${google_service_account.integration_sa.email}"
+variable "integration_secret_ids" {
+  description = "Only explicitly selected Secret Manager secrets are readable"
+  type        = set(string)
+  default     = []
+}
+
+resource "google_secret_manager_secret_iam_member" "integration_secret_accessor" {
+  for_each  = var.integration_secret_ids
+  project   = var.project_id
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.integration_sa.email}"
 }
 
 # Logging

@@ -17,13 +17,19 @@ variable "region" {
 variable "isolation_worker_image" {
   description = "Container image for isolation worker"
   type        = string
-  default     = "us-central1-docker.pkg.dev/PROJECT_ID/soar-containers/isolation-worker:latest"
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.isolation_worker_image))
+    error_message = "Use an immutable image reference."
+  }
 }
 
 variable "forensics_worker_image" {
   description = "Container image for forensics worker"
   type        = string
-  default     = "us-central1-docker.pkg.dev/PROJECT_ID/soar-containers/forensics-worker:latest"
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.forensics_worker_image))
+    error_message = "Use an immutable image reference."
+  }
 }
 
 variable "isolation_firewall_name" {

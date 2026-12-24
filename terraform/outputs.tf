@@ -14,8 +14,8 @@ output "isolation_firewall_name" {
 }
 
 output "target_vm_public_ip" {
-  description = "Public IP of the target Vulnerable VM for SSH and simulated attacks"
-  value       = google_compute_instance.target_vm.network_interface.0.access_config.0.nat_ip
+  description = "Optional public address, absent for the private lab VM"
+  value       = try(google_compute_instance.target_vm.network_interface[0].access_config[0].nat_ip, null)
 }
 
 output "target_vm_name" {

@@ -163,7 +163,6 @@ class TestSACompromisePlaybook:
 
     @patch("src.playbooks.sa_compromise.SACompromise._notify_slack")
     @patch("src.playbooks.sa_compromise.SACompromise._send_alert")
-    @patch("src.playbooks.sa_compromise.SACompromise._remove_critical_roles")
     @patch("src.playbooks.sa_compromise.SACompromise._disable_keys")
     @patch("src.integrations.scoring.ScoringEngine")
     @patch("src.integrations.intel.ThreatIntelService")
@@ -176,7 +175,6 @@ class TestSACompromisePlaybook:
         mock_intel,
         mock_scoring,
         mock_disable,
-        mock_remove,
         mock_alert,
         mock_slack,
         playbook,
@@ -197,13 +195,11 @@ class TestSACompromisePlaybook:
 
         assert result is True
         assert mock_disable.called
-        assert mock_remove.called
         assert mock_alert.called
         assert mock_slack.called
 
     @patch("src.playbooks.sa_compromise.SACompromise._notify_slack")
     @patch("src.playbooks.sa_compromise.SACompromise._send_alert")
-    @patch("src.playbooks.sa_compromise.SACompromise._remove_critical_roles")
     @patch("src.playbooks.sa_compromise.SACompromise._disable_keys")
     @patch("src.integrations.scoring.ScoringEngine")
     @patch("src.integrations.intel.ThreatIntelService")
@@ -214,7 +210,6 @@ class TestSACompromisePlaybook:
         mock_intel,
         mock_scoring,
         mock_disable,
-        mock_remove,
         mock_alert,
         mock_slack,
         playbook,
@@ -235,13 +230,11 @@ class TestSACompromisePlaybook:
 
         assert result is True
         assert not mock_disable.called
-        assert not mock_remove.called
         assert not mock_alert.called
         assert mock_slack.called
 
     @patch("src.playbooks.sa_compromise.SACompromise._notify_slack")
     @patch("src.playbooks.sa_compromise.SACompromise._send_alert")
-    @patch("src.playbooks.sa_compromise.SACompromise._remove_critical_roles")
     @patch("src.playbooks.sa_compromise.SACompromise._disable_keys")
     @patch("src.integrations.scoring.ScoringEngine")
     @patch("src.integrations.intel.ThreatIntelService")
@@ -252,7 +245,6 @@ class TestSACompromisePlaybook:
         mock_intel,
         mock_scoring,
         mock_disable,
-        mock_remove,
         mock_alert,
         mock_slack,
         playbook,
@@ -272,13 +264,11 @@ class TestSACompromisePlaybook:
 
         assert result is True
         assert not mock_disable.called
-        assert not mock_remove.called
         assert not mock_alert.called
         assert not mock_slack.called
 
     @patch("src.playbooks.sa_compromise.SACompromise._notify_slack")
     @patch("src.playbooks.sa_compromise.SACompromise._send_alert")
-    @patch("src.playbooks.sa_compromise.SACompromise._remove_critical_roles")
     @patch("src.playbooks.sa_compromise.SACompromise._disable_keys")
     @patch("src.integrations.scoring.ScoringEngine")
     @patch("src.playbooks.sa_compromise.emit_metric")
@@ -289,7 +279,6 @@ class TestSACompromisePlaybook:
         mock_emit,
         mock_scoring,
         mock_disable,
-        mock_remove,
         mock_alert,
         mock_slack,
         playbook,
@@ -311,20 +300,17 @@ class TestSACompromisePlaybook:
 
         assert result is True
         assert not mock_disable.called
-        assert not mock_remove.called
         assert not mock_alert.called
         assert mock_slack.called
 
     @patch("src.playbooks.sa_compromise.SACompromise._notify_slack")
     @patch("src.playbooks.sa_compromise.SACompromise._send_alert")
-    @patch("src.playbooks.sa_compromise.SACompromise._remove_critical_roles")
     @patch("src.playbooks.sa_compromise.SACompromise._disable_keys")
     @patch("src.playbooks.sa_compromise.PlaybookTimer")
     def test_execute_dry_run_preview(
         self,
         mock_timer,
         mock_disable,
-        mock_remove,
         mock_alert,
         mock_slack,
         playbook,
@@ -341,7 +327,6 @@ class TestSACompromisePlaybook:
         assert result["playbook"] == "SACompromise"
         assert len(result["planned_actions"]) == 4
         assert not mock_disable.called
-        assert not mock_remove.called
         assert not mock_alert.called
         assert not mock_slack.called
 
@@ -398,6 +383,20 @@ class TestStorageExfiltrationPlaybook:
         assert result["playbook"] == "StorageExfiltration"
         assert result["target_resource"] == "test-bucket"
         assert len(result["planned_actions"]) == 4
+
+    def test_anomaly_waits_for_approval(self, playbook, valid_storage_event):
+        incident = build_incident(valid_storage_event, decision="EVALUATE")
+        with (
+            patch.object(playbook, "_analyse_patterns", return_value={"is_exfiltration": True}),
+            patch.object(playbook, "_block_user") as block,
+        ):
+            assert playbook.execute(incident)["status"] == "review_storage"
+            block.assert_not_called()
+
+    def test_log_failure_is_not_a_clean_verdict(self, playbook, valid_storage_event):
+        incident = build_incident(valid_storage_event, decision="EVALUATE")
+        with patch.object(playbook, "_get_recent_logs", side_effect=RuntimeError):
+            assert playbook.execute(incident)["status"] == "failed"
 
 
 class TestPlaybookIntegration:

@@ -22,13 +22,10 @@ resource "google_compute_instance" "target_vm" {
   network_interface {
     network    = google_compute_network.soar_vpc.name
     subnetwork = google_compute_subnetwork.soar_subnet.name
-    access_config {
-      // Ephemeral public IP
-    }
   }
 
   service_account {
     email  = google_service_account.vm_sa.email
-    scopes = ["cloud-platform"] # Intentionally broad for demo, attacker could abuse this
+    scopes = ["logging-write"]
   }
 }

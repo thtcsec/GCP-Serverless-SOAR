@@ -157,6 +157,8 @@ class PolicyEngine:
 
     @staticmethod
     def _review_reason(incident: UnifiedIncident) -> str:
+        if os.getenv("LAB_MOCK_INTEL", "").lower() in {"1", "true", "yes"}:
+            return "simulated intelligence"
         if incident.severity.strip().upper() == "CRITICAL":
             return "critical finding"
         for field, name in (("resource", "PROTECTED_RESOURCES"), ("action", "HIGH_IMPACT_ACTIONS")):

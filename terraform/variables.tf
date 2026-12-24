@@ -15,16 +15,24 @@ variable "zone" {
   default     = "us-central1-a"
 }
 
-variable "slack_webhook_url" {
-  description = "Slack webhook URL for the Cloud Function to send incident resolution alerts to the SOC team."
+variable "slack_webhook_secret_id" {
+  description = "Existing Secret Manager secret ID for the Slack webhook. Never supply a webhook URL."
   type        = string
-  default     = "" # Provide value in terraform.tfvars or CLI during apply
+  default     = null
+  validation {
+    condition     = var.slack_webhook_secret_id == null ? true : can(regex("^[a-zA-Z0-9_-]+$", var.slack_webhook_secret_id))
+    error_message = "Expected a Secret Manager secret ID."
+  }
 }
 
 variable "forensic_jump_host_ip" {
   description = "The IP address (CIDR) of the SOC team's jump shell. Used to SSH into isolated VMs."
   type        = string
-  default     = "0.0.0.0/0" # Change to actual corporate VPN / Jumpbox IP in real deployment
+  default     = null
+  validation {
+    condition     = var.forensic_jump_host_ip == null ? true : can(cidrnetmask(var.forensic_jump_host_ip)) && endswith(var.forensic_jump_host_ip, "/32")
+    error_message = "Specify a single trusted IPv4 jump host (/32), or null to disable SSH."
+  }
 }
 
 variable "function_max_instances" {
@@ -66,7 +74,7 @@ variable "enable_audit_log_responders" {
 variable "lab_mock_intel" {
   description = "When true, ThreatIntelService returns deterministic mock scores (lab/demo only)."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "enable_custom_metric_alerts" {

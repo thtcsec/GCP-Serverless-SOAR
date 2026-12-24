@@ -193,45 +193,26 @@ resource "google_workflows_workflow" "isolate_instance" {
 
   source_contents = <<-EOF
 - validate_instance:
-    call: compute.instances.get
+    call: googleapis.compute.v1.instances.get
     args:
       project: $${sys.get_project_id()}
       zone: $${instance_data.zone}
       instance: $${instance_data.instance_name}
     result: instance_details
 
-- apply_firewall_rules:
-    call: compute.firewalls.patch
-    args:
-      project: $${sys.get_project_id()}
-      firewall: $${var.isolation_firewall_name}
-      body:
-        denied:
-          - ipProtocol: "TCP"
-          - ipProtocol: "UDP"
-          - ipProtocol: "ICMP"
-        direction: "INGRESS"
-        priority: 1
-        targetTags:
-          - "isolated-$${instance_data.instance_name}"
-    result: firewall_result
-
 - update_instance_tags:
-    call: compute.instances.setTags
+    call: googleapis.compute.v1.instances.setTags
     args:
       project: $${sys.get_project_id()}
       zone: $${instance_data.zone}
       instance: $${instance_data.instance_name}
-      tags:
-        items:
-          - fingerprint: $${instance_details.tags.fingerprint}
-          - labels:
-              isolation-status: "isolated"
-              isolation-timestamp: "$${sys.get_time()}"
+      body:
+        fingerprint: $${instance_details.tags.fingerprint}
+        items: ["isolated-vm"]
     result: tag_result
 
 - verify_isolation:
-    call: compute.instances.get
+    call: googleapis.compute.v1.instances.get
     args:
       project: $${sys.get_project_id()}
       zone: $${instance_data.zone}
@@ -241,9 +222,9 @@ resource "google_workflows_workflow" "isolate_instance" {
 - return_result:
     return:
       instance_name: $${instance_data.instance_name}
-      isolation_successful: true
+      isolation_successful: $${"isolated-vm" in verification_result.tags.items}
       isolation_timestamp: $${sys.get_time()}
-      firewall_rules_applied: $${firewall_result.name}
+      isolation_tag: "isolated-vm"
       verification_result: $${verification_result}
 EOF
 
@@ -266,7 +247,7 @@ resource "google_workflows_workflow" "create_snapshot" {
 
   source_contents = <<-EOF
 - get_instance_details:
-    call: compute.instances.get
+    call: googleapis.compute.v1.instances.get
     args:
       project: $${sys.get_project_id()}
       zone: $${instance_data.zone}
@@ -333,20 +314,15 @@ resource "google_project_iam_member" "workflow_invoker" {
   member  = "serviceAccount:${google_service_account.workflow_sa.email}"
 }
 
-resource "google_project_iam_member" "workflow_editor" {
-  project = var.project_id
-  role    = "roles/workflows.editor"
-  member  = "serviceAccount:${google_service_account.workflow_sa.email}"
+resource "google_project_iam_custom_role" "workflow_compute" {
+  project     = var.project_id
+  role_id     = "soarWorkflow_${var.environment}"
+  title       = "SOAR workflow compute response"
+  permissions = ["compute.instances.get", "compute.instances.setTags", "compute.disks.createSnapshot", "compute.snapshots.create", "compute.snapshots.get", "compute.zoneOperations.get"]
 }
 
-resource "google_project_iam_member" "compute_viewer" {
+resource "google_project_iam_member" "workflow_compute" {
   project = var.project_id
-  role    = "roles/compute.viewer"
-  member  = "serviceAccount:${google_service_account.workflow_sa.email}"
-}
-
-resource "google_project_iam_member" "compute_security_admin" {
-  project = var.project_id
-  role    = "roles/compute.securityAdmin"
+  role    = google_project_iam_custom_role.workflow_compute.name
   member  = "serviceAccount:${google_service_account.workflow_sa.email}"
 }

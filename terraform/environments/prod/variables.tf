@@ -36,7 +36,7 @@ variable "approval_wait_time" {
 variable "enable_cross_project_access" {
   description = "Whether to enable cross-project SOAR access"
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "target_project_ids" {

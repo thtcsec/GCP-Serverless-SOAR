@@ -26,6 +26,8 @@ resource "google_cloudfunctions2_function" "soar_responder_function" {
   location    = var.region
   description = "Unified SOAR incident handler — delegates to handlers.handle_event pipeline"
 
+  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
+
   build_config {
     runtime     = "python312"
     entry_point = "soar_responder"
@@ -44,10 +46,19 @@ resource "google_cloudfunctions2_function" "soar_responder_function" {
     timeout_seconds       = var.function_timeout_seconds
     service_account_email = google_service_account.soar_function_sa.email
 
+    dynamic "secret_environment_variables" {
+      for_each = var.slack_webhook_secret_id == null ? [] : [var.slack_webhook_secret_id]
+      content {
+        key        = "SLACK_WEBHOOK_URL"
+        project_id = var.project_id
+        secret     = secret_environment_variables.value
+        version    = "latest"
+      }
+    }
+
     environment_variables = merge(local.approval_env, {
-      SLACK_WEBHOOK_URL = var.slack_webhook_url
-      LAB_MOCK_INTEL    = var.lab_mock_intel ? "true" : "false"
-      PROJECT_ID        = var.project_id
+      LAB_MOCK_INTEL = var.lab_mock_intel ? "true" : "false"
+      PROJECT_ID     = var.project_id
     })
   }
 
@@ -65,6 +76,8 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
   name        = "sa-soar-incident-responder"
   location    = var.region
   description = "SOAR adapter for IAM audit logs → handle_event()"
+
+  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
 
   build_config {
     runtime     = "python312"
@@ -84,9 +97,19 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
     timeout_seconds       = var.function_timeout_seconds
     service_account_email = google_service_account.soar_function_sa.email
 
+    dynamic "secret_environment_variables" {
+      for_each = var.slack_webhook_secret_id == null ? [] : [var.slack_webhook_secret_id]
+      content {
+        key        = "SLACK_WEBHOOK_URL"
+        project_id = var.project_id
+        secret     = secret_environment_variables.value
+        version    = "latest"
+      }
+    }
+
     environment_variables = merge(local.approval_env, {
       PROJECT_ID     = var.project_id
-      ALERT_TOPIC    = google_pubsub_topic.scc_findings_topic.name
+      ALERT_TOPIC    = google_pubsub_topic.responder_alerts.name
       LAB_MOCK_INTEL = var.lab_mock_intel ? "true" : "false"
     })
   }
@@ -108,6 +131,8 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
   location    = var.region
   description = "SOAR adapter for Storage audit logs → handle_event()"
 
+  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
+
   build_config {
     runtime     = "python312"
     entry_point = "storage_exfil_responder"
@@ -126,9 +151,19 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
     timeout_seconds       = var.function_timeout_seconds
     service_account_email = google_service_account.soar_function_sa.email
 
+    dynamic "secret_environment_variables" {
+      for_each = var.slack_webhook_secret_id == null ? [] : [var.slack_webhook_secret_id]
+      content {
+        key        = "SLACK_WEBHOOK_URL"
+        project_id = var.project_id
+        secret     = secret_environment_variables.value
+        version    = "latest"
+      }
+    }
+
     environment_variables = merge(local.approval_env, {
       PROJECT_ID             = var.project_id
-      ALERT_TOPIC            = google_pubsub_topic.scc_findings_topic.name
+      ALERT_TOPIC            = google_pubsub_topic.responder_alerts.name
       EXFILTRATION_THRESHOLD = "10737418240"
       LAB_MOCK_INTEL         = var.lab_mock_intel ? "true" : "false"
     })
@@ -143,4 +178,12 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
       value     = "storage.googleapis.com"
     }
   }
+}
+
+resource "google_secret_manager_secret_iam_member" "slack_webhook" {
+  count     = var.slack_webhook_secret_id == null ? 0 : 1
+  project   = var.project_id
+  secret_id = var.slack_webhook_secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.soar_function_sa.email}"
 }

@@ -16,10 +16,21 @@ resource "google_firestore_database" "approvals" {
   depends_on = [google_project_service.firestore_api]
 }
 
+resource "google_project_iam_custom_role" "approval_writer" {
+  project     = var.project_id
+  role_id     = "soarApprovalStore"
+  title       = "SOAR transactional approval storage"
+  permissions = ["datastore.databases.get", "datastore.entities.get", "datastore.entities.create", "datastore.entities.update"]
+}
+
 resource "google_project_iam_member" "soar_firestore_user" {
   project = var.project_id
-  role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.soar_function_sa.email}"
+  role    = google_project_iam_custom_role.approval_writer.name
+  condition {
+    title      = "SoarApprovalDatabase"
+    expression = "resource.name == 'projects/${var.project_id}/databases/${google_firestore_database.approvals.name}'"
+  }
+  member = "serviceAccount:${google_service_account.soar_function_sa.email}"
 }
 
 locals {

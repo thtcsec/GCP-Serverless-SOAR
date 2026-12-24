@@ -3,7 +3,6 @@ Advanced SOAR - Slack Integration
 Sends notifications to Slack channels for incident response
 """
 
-import json
 import logging
 import os
 from datetime import UTC, datetime
@@ -139,10 +138,10 @@ class SlackNotifier:
             }
 
         except Exception as e:
-            logger.error(f"Failed to send incident alert: {str(e)}")
+            logger.error(f"Failed to send incident alert: {type(e).__name__}")
             return {
                 "notification_sent": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -223,10 +222,10 @@ class SlackNotifier:
             }
 
         except Exception as e:
-            logger.error(f"Failed to send isolation notification: {str(e)}")
+            logger.error(f"Failed to send isolation notification: {type(e).__name__}")
             return {
                 "notification_sent": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -323,10 +322,10 @@ class SlackNotifier:
             }
 
         except Exception as e:
-            logger.error(f"Failed to send forensics notification: {str(e)}")
+            logger.error(f"Failed to send forensics notification: {type(e).__name__}")
             return {
                 "notification_sent": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -396,10 +395,10 @@ class SlackNotifier:
             }
 
         except Exception as e:
-            logger.error(f"Failed to send termination notification: {str(e)}")
+            logger.error(f"Failed to send termination notification: {type(e).__name__}")
             return {
                 "notification_sent": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -531,10 +530,10 @@ class SlackNotifier:
             }
 
         except Exception as e:
-            logger.error(f"Failed to send approval request: {str(e)}")
+            logger.error(f"Failed to send approval request: {type(e).__name__}")
             return {
                 "notification_sent": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -543,20 +542,27 @@ class SlackNotifier:
         try:
             if not self.webhook_url:
                 raise ValueError("SLACK_WEBHOOK_URL is not set")
+            if not self.webhook_url or not self.webhook_url.startswith(
+                ("https://hooks.slack.com/services/", "https://hooks.slack-gov.com/services/")
+            ):
+                raise ValueError("Invalid Slack webhook destination")
             response = requests.post(
                 self.webhook_url,
                 json=message,
                 headers={"Content-Type": "application/json"},
                 timeout=30,
+                allow_redirects=False,
             )
 
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
 
             return {"status_code": response.status_code, "response_text": response.text}
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send Slack message: {str(e)}")
-            raise
+            logger.error(f"Failed to send Slack message: {type(e).__name__}")
+            raise RuntimeError("Integration request failed") from None
 
 
 def lambda_handler(event, context):
@@ -574,7 +580,7 @@ def lambda_handler(event, context):
     }
     """
     try:
-        logger.info(f"Processing Slack notification: {json.dumps(event)}")
+        logger.info("Processing Slack notification")
 
         message_type = event.get("message_type")
         data = event.get("data", {})
@@ -602,5 +608,5 @@ def lambda_handler(event, context):
         return result
 
     except Exception as e:
-        logger.error(f"Error in Slack notifier: {str(e)}")
+        logger.error(f"Error in Slack notifier: {type(e).__name__}")
         raise e

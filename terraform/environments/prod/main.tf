@@ -24,7 +24,9 @@ provider "google" {
 # Root infra (network, security, compute, function - single module)
 # ==========================================
 module "infra" {
-  source = "../../"
+  slack_webhook_secret_id = var.slack_webhook_secret_id
+  response_buckets        = var.response_buckets
+  source                  = "../../"
 
   project_id = var.project_id
   region     = var.region
@@ -68,7 +70,7 @@ module "queues" {
   environment             = var.environment
   project_id              = var.project_id
   region                  = var.region
-  message_processor_image = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/message-processor:latest"
+  message_processor_image = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/message-processor@${var.worker_digests.message_processor}"
   labels                  = var.labels
 }
 
@@ -78,8 +80,8 @@ module "containers" {
   environment             = var.environment
   project_id              = var.project_id
   region                  = var.region
-  isolation_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/isolation-worker:latest"
-  forensics_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/forensics-worker:latest"
+  isolation_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/isolation-worker@${var.worker_digests.isolation_worker}"
+  forensics_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/forensics-worker@${var.worker_digests.forensics_worker}"
   isolation_firewall_name = module.infra.isolation_firewall_name
   labels                  = var.labels
 }
@@ -94,4 +96,27 @@ module "integrations" {
   enable_jira_integration  = var.enable_jira_integration
   enable_siem_integration  = var.enable_siem_integration
   labels                   = var.labels
+}
+
+variable "worker_digests" {
+  description = "Approved sha256 digests for each Artifact Registry image"
+  type = object({
+    message_processor = string
+    isolation_worker  = string
+    forensics_worker  = string
+  })
+  validation {
+    condition     = alltrue([for digest in values(var.worker_digests) : can(regex("^sha256:[0-9a-f]{64}$", digest))])
+    error_message = "Supply an immutable sha256 digest for each worker."
+  }
+}
+
+variable "slack_webhook_secret_id" {
+  type    = string
+  default = null
+}
+
+variable "response_buckets" {
+  type    = set(string)
+  default = []
 }

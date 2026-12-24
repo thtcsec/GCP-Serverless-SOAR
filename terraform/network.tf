@@ -21,6 +21,7 @@ resource "google_compute_subnetwork" "soar_subnet" {
 
 # Firewall: Allow SSH for testing
 resource "google_compute_firewall" "allow_ssh" {
+  count   = var.forensic_jump_host_ip == null ? 0 : 1
   name    = "soar-allow-ssh"
   network = google_compute_network.soar_vpc.name
 
@@ -28,7 +29,7 @@ resource "google_compute_firewall" "allow_ssh" {
     protocol = "tcp"
     ports    = ["22"]
   }
-  source_ranges = ["0.0.0.0/0"]
+  source_ranges = [var.forensic_jump_host_ip]
 
   target_tags = ["allow-ssh"]
 }
@@ -72,6 +73,7 @@ resource "google_compute_firewall" "deny_all_egress" {
 
 # Exception: Allow strictly controlled SSH access for Forensic Investigation
 resource "google_compute_firewall" "allow_forensic_ssh" {
+  count   = var.forensic_jump_host_ip == null ? 0 : 1
   name    = "soar-isolation-allow-forensic-ssh"
   network = google_compute_network.soar_vpc.name
 

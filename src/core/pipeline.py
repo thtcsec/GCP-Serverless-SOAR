@@ -262,6 +262,18 @@ class IncidentPipeline:
 
     def _execute_playbook(self, incident: UnifiedIncident) -> dict[str, Any]:
         result = self._registry.dispatch(incident)
+        if isinstance(result, dict) and result.get("status") == "review_storage":
+            incident.decision = "REQUIRE_APPROVAL"
+            self._request_approval(incident, {"decision": incident.decision, "summary": result["summary"]})
+            return self._finalize(
+                incident,
+                {
+                    "status": "pending_approval",
+                    "incident_id": incident.incident_id,
+                    "decision": incident.decision,
+                    "risk_score": incident.risk_score,
+                },
+            )
 
         if result is None:
             self._audit.log(

@@ -1,7 +1,7 @@
 """
 GCP SOAR — Auto-Remediation Patching
 Automatically patches vulnerable packages on compromised GCE instances
-by executing commands via startup-script metadata after containment.
+through a configured patch management adapter.
 """
 
 import logging
@@ -24,17 +24,12 @@ VULNERABILITY_PATCH_MAP: dict[str, list[str]] = {
 
 
 class AutoRemediation:
-    """Automated vulnerability patching via GCE metadata scripts."""
+    """Plan updates and submit them to an explicitly configured patch adapter."""
 
     def __init__(self, client: Any | None = None, project_id: str = "", zone: str = "us-central1-a"):
         self.project_id = project_id
         self.zone = zone
-        if client is None:
-            from google.cloud import compute_v1  # type: ignore
-
-            self.client = compute_v1.InstancesClient()
-        else:
-            self.client = client
+        self.client = client
 
     def patch_instance(
         self,
@@ -69,43 +64,24 @@ class AutoRemediation:
                 "reason": "No matching packages found for given keywords.",
             }
 
-        patch_script = (
-            f"#!/bin/bash\napt-get update -qq && apt-get install -y --only-upgrade {' '.join(packages_to_patch)}\n"
-        )
-
+        if self.client is None:
+            return {"status": "manual_review", "instance_name": instance_name, "packages": sorted(packages_to_patch)}
         try:
-            from google.cloud.compute_v1.types import (  # type: ignore
-                Items,
-                Metadata,
-                SetMetadataInstanceRequest,
+            self.client.submit_patch(
+                project=self.project_id, zone=self.zone, instance=instance_name, packages=sorted(packages_to_patch)
             )
-
-            metadata = Metadata(items=[Items(key="startup-script", value=patch_script)])
-            request = SetMetadataInstanceRequest(
-                instance=instance_name,
-                project=self.project_id,
-                zone=self.zone,
-                metadata_resource=metadata,
-            )
-            self.client.set_metadata(request=request)
-
-            logger.info(
-                "Auto-remediation script sent to %s: %s",
-                instance_name,
-                packages_to_patch,
-            )
-
+            logger.info("Patch request submitted for %s", instance_name)
             return {
                 "status": "sent",
                 "instance_name": instance_name,
-                "packages_patched": packages_to_patch,
+                "packages_requested": sorted(packages_to_patch),
                 "timestamp": time.time(),
             }
 
         except Exception as exc:
-            logger.error("GCE patch command failed: %s", exc)
+            logger.error("GCE patch request failed (%s)", type(exc).__name__)
             return {
                 "status": "error",
                 "instance_name": instance_name,
-                "error": str(exc),
+                "error": type(exc).__name__,
             }

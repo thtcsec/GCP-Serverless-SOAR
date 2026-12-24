@@ -23,7 +23,7 @@ variable "org_id" {
 variable "enable_cross_project_access" {
   description = "Whether to create cross-project responder SA and bindings"
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "target_project_ids" {

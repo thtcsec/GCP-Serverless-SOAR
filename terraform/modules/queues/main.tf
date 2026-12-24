@@ -100,6 +100,7 @@ resource "google_cloud_run_service" "message_processor" {
       )
     }
     spec {
+      service_account_name = google_service_account.message_processor_sa.email
       containers {
         image = var.message_processor_image
 
@@ -162,10 +163,11 @@ resource "google_cloud_run_service_iam_member" "message_processor_invoker" {
   member   = "serviceAccount:${google_service_account.message_processor_sa.email}"
 }
 
-resource "google_project_iam_member" "pubsub_subscriber" {
-  project = var.project_id
-  role    = "roles/pubsub.subscriber"
-  member  = "serviceAccount:${google_service_account.message_processor_sa.email}"
+resource "google_pubsub_subscription_iam_member" "pubsub_subscriber" {
+  subscription = google_pubsub_subscription.security_events_subscription.name
+  project      = var.project_id
+  role         = "roles/pubsub.subscriber"
+  member       = "serviceAccount:${google_service_account.message_processor_sa.email}"
 }
 
 resource "google_project_iam_member" "workflow_invoker" {

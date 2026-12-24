@@ -168,6 +168,18 @@ flowchart LR
 - **Incident Correlator** requires an actor or resource match within five minutes. Shared IP alone cannot connect two incidents. Campaign members must match the seed directly.
 - The in-memory index retains at most 10,000 events for one hour per warm instance. For durable queries, set `CORRELATION_COLLECTION` to a dedicated Firestore subcollection name under `soar_entities/{entity}`. Enable timestamp TTL on `expires_at` for that collection group and grant read/write access. Provision separately from the approval store. Active rows include identities and IPs. Restrict access and monitor query volume per entity.
 
+### Security changes before deployment
+
+Review the Terraform plan before upgrading. The following defaults change what the responder can do. Do not reuse existing state for another environment. Protect state, plan files, audit archives and approval records as sensitive data.
+
+- The lab responder can modify the target VM, snapshot its boot disk and disable keys on the target service account. Review project role bindings manually after key containment. SSH defaults to disabled. Set `forensic_jump_host_ip` to a trusted /32 only if private routing exists.
+- Set `response_buckets` to the exact GCS buckets eligible for protection. Storage analysis uses event time and requests approval before changing IAM or retention. Cloud Storage Data Access logs must be available to the responder. Alerts go to `soar-responder-alerts`. Subscribe a trusted consumer separately.
+- Replace the old Terraform webhook URL input with `slack_webhook_secret_id`, the ID of an existing Secret Manager secret. Review old state versions for previously supplied values. The integration module has a separate `integration_secret_ids` allowlist. The approval role is scoped to the default database and can access other collections there. Use a dedicated project for the lab.
+- Cross-project access is off by default. Cloud Run services use their assigned worker identities. Supply `worker_digests` with `message_processor`, `isolation_worker` and `forensics_worker`, each a verified `sha256:` digest. For the standalone `terraform/environments` entry point pass the GCS state bucket via `-backend-config=bucket=...`.
+- Process operations need an injected one-shot runner. Patching needs a client implementing `submit_patch`. Without it the helper returns a manual review plan. Neither helper installs a persistent VM startup script. The lab PowerShell preview prints status and latency without saving response bodies.
+- Mock intelligence defaults to off. Simulated scores require approval. Internal IP addresses stay local. A misspelled approval backend fails at startup. Configure durable storage explicitly in production.
+- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. Checkov remains advisory. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
+
 ### Approval and scoring safeguards
 
 The 40/70 bands are provisional. CRITICAL findings and maximum severity always require analyst approval, even at 30 or 100 points. Configure comma-separated exact matches in `PROTECTED_RESOURCES` and `HIGH_IMPACT_ACTIONS` to require review before dispatch, including storage evaluation. Both lists default to empty. They refer to the normalized resource and incoming action. Review each playbook's downstream operations separately.
@@ -183,13 +195,13 @@ Set `ANOMALY_BASELINE_FILE` to a trusted JSON file with `schema` equal to 2 and 
 The first 80% fit a detector at initialization. The last 20% calibrate a 5% upper-tail decision. Default deployments use maximum absolute Z-score. Isolation Forest requires separately packaged scikit-learn. With no matching baseline the anomaly boost is zero. Incoming incidents never retrain the detector.
 
 ### Process-Level Containment (Compute Engine)
-- **Kill malicious processes** directly on GCE via metadata scripts
+- **Process containment** via an explicitly configured one-shot runner
 - **Quarantine suspicious files** to `/var/quarantine`
 - **Suspicious process detection** (xmrig, cryptominer, kinsing, etc.)
 - **Containment hierarchy**: Function > Process > Permissions > Network
 
 ### Audit Trail & Compliance
-- **Immutable audit logging** for all SOAR actions (containment, scoring, approvals)
+- **Application audit logging** for all SOAR actions (containment, scoring, approvals)
 - **Cloud Logging** integration for real-time audit streaming
 - **GCS archival** for long-term audit retention and compliance
 - **Filterable audit queries** by resource, action type, or time range
@@ -284,8 +296,8 @@ echo "YOUR_WEBHOOK_URL" | gcloud secrets versions add slack-webhook-url --data-f
 | Threat Type | Detection | Playbook | Notes |
 |-------------|-----------|----------|-------|
 | GCE Ransomware/Compromise | SCC | GCEContainment | Scoring + optional approval |
-| Storage Exfiltration | Audit Logs | StorageExfiltration | `EVALUATE` decision path |
-| SA Compromise | Audit Logs | SACompromise | Key revoke, IAM binding |
+| Storage Exfiltration | Audit Logs | StorageExfiltration | Read-only evaluation followed by approval for containment |
+| SA Compromise | Audit Logs | SACompromise | Key deactivation and manual IAM review |
 | GKE Pod Compromise | SCC | GKEPodIsolationPlaybook | Pod eviction |
 | Cloud SQL Abuse | Audit Logs | CloudSQLCompromisePlaybook | Forensic backup |
 | API abuse | API Gateway / logs | APIGatewayAbusePlaybook | Abuse patterns |

@@ -14,6 +14,7 @@ from typing import Any
 from ..clients.gcp import get_publisher, get_storage_client
 from ..core.audit_logger import AuditAction, get_audit_logger
 from ..core.config import config
+from ..core.correlator import event_time
 from ..core.event_normalizer import UnifiedIncident
 from ..core.metrics import PlaybookTimer, emit_metric, get_tracer
 from ..models.events import StorageAuditEvent
@@ -52,7 +53,13 @@ class StorageExfiltration:
             if is_dry_run(incident):
                 return self._build_preview(bucket_name, principal, caller_ip, payload.method_name)
 
-            analysis = self._analyse_patterns(principal, bucket_name)
+            when = event_time(incident.timestamp)
+            if not principal or not when:
+                return {"status": "failed", "error": "missing_storage_context"}
+            try:
+                analysis = self._analyse_patterns(principal, bucket_name, when)
+            except Exception:
+                return {"status": "failed", "error": "storage_evidence_unavailable"}
 
             if not analysis["is_exfiltration"]:
                 audit.log(
@@ -61,6 +68,9 @@ class StorageExfiltration:
                     details={"phase": "exfil_analysis", "result": "not_exfiltration", "analysis": analysis},
                 )
                 return True
+
+            if not incident.pipeline_options.get("approved_by"):
+                return {"status": "review_storage", "summary": "Review anomalous reads before changing bucket access."}
 
             logger.warning(f"Exfiltration detected on {bucket_name} by {principal}")
             emit_metric("findings_processed", 1.0, {"playbook": "StorageExfiltration"})
@@ -128,7 +138,7 @@ class StorageExfiltration:
             ],
         }
 
-    def _analyse_patterns(self, principal: str, bucket_name: str) -> dict[str, Any]:
+    def _analyse_patterns(self, principal: str, bucket_name: str, when: datetime) -> dict[str, Any]:
         analysis: dict[str, Any] = {
             "is_exfiltration": False,
             "risk_score": 0,
@@ -137,10 +147,10 @@ class StorageExfiltration:
             "unique_ips": set(),
         }
         try:
-            logs = self._get_recent_logs(principal, bucket_name)
+            logs = self._get_recent_logs(principal, bucket_name, when)
             analysis["access_count"] = len(logs)
-            analysis["total_bytes"] = sum(entry.get("size", 1_048_576) for entry in logs)
-            analysis["unique_ips"] = {entry.get("callerIp", "") for entry in logs}
+            analysis["total_bytes"] = sum(entry.get("size", 0) for entry in logs)
+            analysis["unique_ips"] = {entry["callerIp"] for entry in logs if entry.get("callerIp")}
 
             score = 0
             if analysis["total_bytes"] > config.exfiltration_threshold:
@@ -149,39 +159,42 @@ class StorageExfiltration:
                 score += 3
             if len(analysis["unique_ips"]) > 3:
                 score += 2
-            hour = datetime.now(UTC).hour
+            hour = when.hour
             if hour >= 23 or hour <= 5:
                 score += 2
 
             analysis["risk_score"] = score
             analysis["is_exfiltration"] = score >= 6
         except Exception as exc:
-            logger.error(f"Pattern analysis error: {exc}")
+            logger.error("Pattern analysis failed (%s)", type(exc).__name__)
+            raise
         # Convert set for JSON serialisation
         analysis["unique_ips"] = list(analysis.get("unique_ips", []))
         return analysis
 
     @staticmethod
-    def _get_recent_logs(principal: str, bucket_name: str, hours: int = 24) -> list[dict]:
+    def _get_recent_logs(principal: str, bucket_name: str, when: datetime, hours: int = 24) -> list[dict]:
         """Query Cloud Logging for recent storage access entries."""
         try:
             from google.cloud import logging as gcp_logging
 
             client = gcp_logging.Client(project=config.project_id or None)
-            start_time = datetime.now(UTC) - timedelta(hours=hours)
+            start_time = when - timedelta(hours=hours)
 
             filter_parts = [
                 'resource.type="gcs_bucket"',
-                f'resource.labels.bucket_name="{bucket_name}"',
+                f"resource.labels.bucket_name={json.dumps(bucket_name)}",
                 'protoPayload.serviceName="storage.googleapis.com"',
                 f'timestamp>="{start_time.isoformat()}"',
+                f'timestamp<="{when.isoformat()}"',
+                'protoPayload.methodName=("storage.objects.get" OR "storage.objects.list")',
             ]
             if principal:
-                filter_parts.append(f'protoPayload.authenticationInfo.principalEmail="{principal}"')
+                filter_parts.append(f"protoPayload.authenticationInfo.principalEmail={json.dumps(principal)}")
 
             filter_str = " AND ".join(filter_parts)
             logs: list[dict[str, Any]] = []
-            max_entries = 200
+            max_entries = 1001
 
             for entry in client.list_entries(
                 filter_=filter_str,
@@ -216,20 +229,22 @@ class StorageExfiltration:
 
             return logs
         except Exception as exc:
-            logger.warning(f"Cloud Logging query failed for {bucket_name}: {exc}")
-            return []
+            logger.warning("Cloud Logging query failed (%s)", type(exc).__name__)
+            raise
 
     @staticmethod
     def _block_user(bucket_name: str, principal: str) -> None:
         bucket = get_storage_client().bucket(bucket_name)
-        policy = bucket.get_iam_policy()
+        policy = bucket.get_iam_policy(requested_policy_version=3)
 
         member = f"serviceAccount:{principal}" if ".gserviceaccount.com" in principal else f"user:{principal}"
 
         changed = False
-        for binding in policy.bindings:
+        for binding in list(policy.bindings):
             if member in binding.get("members", []):
                 binding["members"].remove(member)
+                if not binding["members"]:
+                    policy.bindings.remove(binding)
                 changed = True
 
         if changed:
@@ -240,19 +255,24 @@ class StorageExfiltration:
     def _enable_protections(bucket_name: str) -> None:
         bucket = get_storage_client().bucket(bucket_name)
 
+        bucket.reload()
         if not bucket.versioning_enabled:
             bucket.versioning_enabled = True
             logger.info(f"Enabled versioning on {bucket_name}")
 
         try:
-            bucket.retention_period = 30 * 86400  # 30 days in seconds
+            if (bucket.retention_period or 0) < 30 * 86400:
+                bucket.retention_period = 30 * 86400
             logger.info(f"Set 30-day retention on {bucket_name}")
-        except Exception as exc:
-            logger.info(f"Retention already set or not applicable: {exc}")
+        except Exception:
+            logger.error("Could not configure retention")
+            raise
 
         if not bucket.iam_configuration.uniform_bucket_level_access_enabled:
             bucket.iam_configuration.uniform_bucket_level_access_enabled = True
             logger.info(f"Enabled uniform bucket-level access on {bucket_name}")
+
+        bucket.patch(if_metageneration_match=bucket.metageneration)
 
     @staticmethod
     def _create_forensic_copy(bucket_name: str, principal: str, analysis: dict) -> None:

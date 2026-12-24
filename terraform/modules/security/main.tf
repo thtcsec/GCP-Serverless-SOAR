@@ -24,73 +24,6 @@ resource "google_service_account" "soar_central_sa" {
 # Central SOAR SA — Project-Level Permissions
 # ==========================================
 
-# Compute — isolate instances, manage firewall, snapshots
-resource "google_project_iam_member" "soar_compute_admin" {
-  project = var.project_id
-  role    = "roles/compute.instanceAdmin.v1"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-resource "google_project_iam_member" "soar_compute_security" {
-  project = var.project_id
-  role    = "roles/compute.securityAdmin"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-resource "google_project_iam_member" "soar_storage_admin" {
-  project = var.project_id
-  role    = "roles/compute.storageAdmin"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# IAM — manage service account keys, role bindings
-resource "google_project_iam_member" "soar_sa_admin" {
-  project = var.project_id
-  role    = "roles/iam.serviceAccountAdmin"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-resource "google_project_iam_member" "soar_project_iam" {
-  project = var.project_id
-  role    = "roles/resourcemanager.projectIamAdmin"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# Cloud Functions — invoke SOAR functions
-resource "google_project_iam_member" "soar_functions_invoker" {
-  project = var.project_id
-  role    = "roles/cloudfunctions.invoker"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# Workflows — execute incident response workflows
-resource "google_project_iam_member" "soar_workflow_invoker" {
-  project = var.project_id
-  role    = "roles/workflows.invoker"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# Pub/Sub — publish/consume security events
-resource "google_project_iam_member" "soar_pubsub_editor" {
-  project = var.project_id
-  role    = "roles/pubsub.editor"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# Cloud Run — invoke container workers
-resource "google_project_iam_member" "soar_run_invoker" {
-  project = var.project_id
-  role    = "roles/run.invoker"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
-# Secret Manager — read integration credentials
-resource "google_project_iam_member" "soar_secret_accessor" {
-  project = var.project_id
-  role    = "roles/secretmanager.secretAccessor"
-  member  = "serviceAccount:${google_service_account.soar_central_sa.email}"
-}
-
 # Logging — write structured logs
 resource "google_project_iam_member" "soar_log_writer" {
   project = var.project_id
@@ -120,44 +53,23 @@ resource "google_service_account_iam_member" "cross_project_impersonation" {
 # Cross-Project IAM Bindings
 # Grant the cross-project SA permissions on target projects
 # ==========================================
-resource "google_project_iam_member" "target_compute_admin" {
+resource "google_project_iam_custom_role" "target_response" {
   for_each = var.enable_cross_project_access ? toset(var.target_project_ids) : toset([])
-
-  project = each.value
-  role    = "roles/compute.instanceAdmin.v1"
-  member  = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
+  project  = each.value
+  role_id  = "soarTarget_${var.environment}"
+  title    = "SOAR cross-project response"
+  permissions = [
+    "compute.instances.get", "compute.instances.setTags", "compute.instances.stop",
+    "compute.disks.createSnapshot", "compute.snapshots.create", "compute.zoneOperations.get",
+    "iam.serviceAccountKeys.list", "iam.serviceAccountKeys.disable"
+  ]
 }
 
-resource "google_project_iam_member" "target_compute_security" {
-  for_each = var.enable_cross_project_access ? toset(var.target_project_ids) : toset([])
-
-  project = each.value
-  role    = "roles/compute.securityAdmin"
-  member  = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
-}
-
-resource "google_project_iam_member" "target_sa_admin" {
-  for_each = var.enable_cross_project_access ? toset(var.target_project_ids) : toset([])
-
-  project = each.value
-  role    = "roles/iam.serviceAccountAdmin"
-  member  = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
-}
-
-resource "google_project_iam_member" "target_storage_admin" {
-  for_each = var.enable_cross_project_access ? toset(var.target_project_ids) : toset([])
-
-  project = each.value
-  role    = "roles/storage.admin"
-  member  = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
-}
-
-resource "google_project_iam_member" "target_project_iam" {
-  for_each = var.enable_cross_project_access ? toset(var.target_project_ids) : toset([])
-
-  project = each.value
-  role    = "roles/resourcemanager.projectIamAdmin"
-  member  = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
+resource "google_project_iam_member" "target_response" {
+  for_each = google_project_iam_custom_role.target_response
+  project  = each.key
+  role     = each.value.name
+  member   = "serviceAccount:${google_service_account.soar_cross_project_sa[0].email}"
 }
 
 # ==========================================

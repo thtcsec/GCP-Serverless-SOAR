@@ -29,6 +29,7 @@ resource "google_cloud_run_service" "isolation_worker" {
       )
     }
     spec {
+      service_account_name = google_service_account.isolation_worker_sa.email
       containers {
         image = var.isolation_worker_image
 
@@ -112,6 +113,7 @@ resource "google_cloud_run_service" "forensics_worker" {
       )
     }
     spec {
+      service_account_name = google_service_account.forensics_worker_sa.email
       containers {
         image = var.forensics_worker_image
 
@@ -211,24 +213,24 @@ resource "google_cloud_run_service_iam_member" "forensics_worker_invoker" {
   member   = "serviceAccount:${google_service_account.forensics_worker_sa.email}"
 }
 
-# Compute permissions for isolation worker
-resource "google_project_iam_member" "isolation_worker_compute" {
-  project = var.project_id
-  role    = "roles/compute.securityAdmin"
-  member  = "serviceAccount:${google_service_account.isolation_worker_sa.email}"
+resource "google_project_iam_custom_role" "isolation_worker" {
+  project     = var.project_id
+  role_id     = "soarIsolation_${var.environment}"
+  title       = "SOAR isolation worker"
+  permissions = ["compute.instances.get", "compute.instances.setTags", "compute.zoneOperations.get"]
 }
 
-resource "google_project_iam_member" "isolation_worker_viewer" {
+resource "google_project_iam_member" "isolation_worker_compute" {
   project = var.project_id
-  role    = "roles/compute.viewer"
+  role    = google_project_iam_custom_role.isolation_worker.name
   member  = "serviceAccount:${google_service_account.isolation_worker_sa.email}"
 }
 
 # Storage permissions for forensics worker
-resource "google_project_iam_member" "forensics_worker_storage" {
-  project = var.project_id
-  role    = "roles/storage.objectAdmin"
-  member  = "serviceAccount:${google_service_account.forensics_worker_sa.email}"
+resource "google_storage_bucket_iam_member" "forensics_worker_storage" {
+  bucket = google_storage_bucket.forensics_bucket.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.forensics_worker_sa.email}"
 }
 
 resource "google_project_iam_member" "forensics_worker_compute" {

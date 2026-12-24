@@ -1,6 +1,6 @@
 """Tests for GCP Process Containment via Compute Engine."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -14,7 +14,7 @@ class TestProcessContainment:
 
     @pytest.fixture
     def containment(self, compute_client):
-        return ProcessContainment(compute_client)
+        return ProcessContainment(compute_client, runner=compute_client.run_once)
 
     @pytest.fixture
     def mock_ps_output(self):
@@ -26,49 +26,47 @@ class TestProcessContainment:
         )
 
     def _setup_compute_success(self, compute_client, output):
-        instances = compute_client.instances.return_value
-        instances.setMetadata.return_value.execute.return_value = {}
-        instances.getSerialPortOutput.return_value.execute.return_value = {"contents": output}
+        compute_client.run_once.return_value = output
 
     def test_list_processes(self, containment, compute_client, mock_ps_output):
         self._setup_compute_success(compute_client, mock_ps_output)
-        with patch("src.core.process_containment.time.sleep"):
-            processes = containment.list_processes("my-project", "us-central1-a", "vm-1")
+        processes = containment.list_processes("my-project", "us-central1-a", "vm-1")
         assert len(processes) == 3
         assert processes[1]["pid"] == "1337"
 
     def test_kill_process_success(self, containment, compute_client):
         self._setup_compute_success(compute_client, "KILLED")
-        with patch("src.core.process_containment.time.sleep"):
-            result = containment.kill_process("my-project", "us-central1-a", "vm-1", "1337")
+        result = containment.kill_process("my-project", "us-central1-a", "vm-1", "1337")
         assert result is True
 
     def test_kill_process_failure(self, containment, compute_client):
         self._setup_compute_success(compute_client, "FAILED")
-        with patch("src.core.process_containment.time.sleep"):
-            result = containment.kill_process("my-project", "us-central1-a", "vm-1", "1337")
+        result = containment.kill_process("my-project", "us-central1-a", "vm-1", "1337")
         assert result is False
 
     def test_kill_by_name(self, containment, compute_client):
         self._setup_compute_success(compute_client, "KILLED")
-        with patch("src.core.process_containment.time.sleep"):
-            result = containment.kill_by_name("my-project", "us-central1-a", "vm-1", "xmrig")
+        result = containment.kill_by_name("my-project", "us-central1-a", "vm-1", "xmrig")
         assert result is True
 
     def test_quarantine_file(self, containment, compute_client):
         self._setup_compute_success(compute_client, "QUARANTINED")
-        with patch("src.core.process_containment.time.sleep"):
-            result = containment.quarantine_file("my-project", "us-central1-a", "vm-1", "/tmp/malware.bin")
+        result = containment.quarantine_file("my-project", "us-central1-a", "vm-1", "/tmp/malware.bin")
         assert result is True
 
     def test_containment_report(self, containment, compute_client, mock_ps_output):
         self._setup_compute_success(compute_client, mock_ps_output)
-        with patch("src.core.process_containment.time.sleep"):
-            report = containment.get_containment_report("my-project", "us-central1-a", "vm-1")
+        report = containment.get_containment_report("my-project", "us-central1-a", "vm-1")
         assert report["instance"] == "vm-1"
         assert report["suspicious_count"] == 1
 
     def test_compute_exception_returns_none(self, containment, compute_client):
-        compute_client.instances.side_effect = Exception("API error")
+        compute_client.run_once.side_effect = Exception("API error")
         result = containment._run_command("proj", "zone", "vm", "echo test")
         assert result is None
+
+
+def test_default_never_overwrites_startup_script():
+    client = MagicMock()
+    assert not ProcessContainment(client).kill_process("p", "z", "vm", "1337")
+    assert not client.mock_calls

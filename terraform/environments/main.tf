@@ -3,7 +3,7 @@ terraform {
   required_version = ">= 1.0"
 
   backend "gcs" {
-    bucket = "soar-tf-state-${var.environment}"
+    # Pass bucket via -backend-config to prevent accidental state reuse.
     prefix = "terraform/state"
   }
 
@@ -23,37 +23,11 @@ provider "google" {
 # ==========================================
 # Existing Infrastructure (basic setup)
 # ==========================================
-module "network" {
-  source = "../network"
-
-  project_id   = var.project_id
-  region       = var.region
-  network_name = "${var.environment}-soar-network"
-}
-
-module "security" {
-  source = "../security"
-
-  project_id        = var.project_id
-  region            = var.region
-  network_self_link = module.network.network_self_link
-}
-
-module "compute" {
-  source = "../compute"
-
-  project_id        = var.project_id
-  region            = var.region
-  network_self_link = module.network.network_self_link
-  subnet_self_link  = module.network.subnet_self_link
-}
-
-module "function" {
-  source = "../function"
-
+module "infra" {
+  source     = "../"
   project_id = var.project_id
   region     = var.region
-  depends_on = [module.network, module.security]
+  zone       = "${var.region}-a"
 }
 
 # ==========================================
@@ -66,7 +40,7 @@ module "workflows" {
   project_id              = var.project_id
   region                  = var.region
   approval_wait_time      = var.approval_wait_time
-  isolation_firewall_name = module.security.isolation_firewall_name
+  isolation_firewall_name = module.infra.isolation_firewall_name
   labels                  = var.labels
 }
 
@@ -76,7 +50,7 @@ module "queues" {
   environment             = var.environment
   project_id              = var.project_id
   region                  = var.region
-  message_processor_image = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/message-processor:latest"
+  message_processor_image = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/message-processor@${var.worker_digests.message_processor}"
   labels                  = var.labels
 }
 
@@ -86,8 +60,21 @@ module "containers" {
   environment             = var.environment
   project_id              = var.project_id
   region                  = var.region
-  isolation_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/isolation-worker:latest"
-  forensics_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/forensics-worker:latest"
-  isolation_firewall_name = module.security.isolation_firewall_name
+  isolation_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/isolation-worker@${var.worker_digests.isolation_worker}"
+  forensics_worker_image  = "${var.region}-docker.pkg.dev/${var.project_id}/soar-containers/forensics-worker@${var.worker_digests.forensics_worker}"
+  isolation_firewall_name = module.infra.isolation_firewall_name
   labels                  = var.labels
+}
+
+variable "worker_digests" {
+  description = "Approved sha256 digests for each Artifact Registry image"
+  type = object({
+    message_processor = string
+    isolation_worker  = string
+    forensics_worker  = string
+  })
+  validation {
+    condition     = alltrue([for digest in values(var.worker_digests) : can(regex("^sha256:[0-9a-f]{64}$", digest))])
+    error_message = "Supply an immutable sha256 digest for each worker."
+  }
 }

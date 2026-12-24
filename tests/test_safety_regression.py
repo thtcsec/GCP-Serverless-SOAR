@@ -149,3 +149,58 @@ def test_firestore_uses_ttl_and_dedicated_collection():
     assert result == [{"incident": {"incident_id": "one"}, "expires_at": expiry}]
     rows.document.assert_called_once_with("one")
     assert rows.where.call_args.kwargs["filter"].field_path == "expires_at"
+
+
+def test_untrusted_process_parameters_never_reach_transport():
+    from src.core.process_containment import ProcessContainment
+
+    target = ("project", "zone", "vm")
+    containment = ProcessContainment(MagicMock())
+    containment._run_command = MagicMock()
+    assert not containment.kill_process(*target, "0")
+    assert not containment.kill_process(*target, "invalid")
+    assert not containment.kill_by_name(*target, ".*")
+    assert not containment.quarantine_file(*target, "/tmp/../outside")
+    containment._run_command.assert_not_called()
+
+
+def test_mock_intelligence_requires_review(monkeypatch):
+    monkeypatch.setenv("LAB_MOCK_INTEL", "true")
+    assert PolicyEngine().evaluate(event("a", 0, source_ip="192.0.2.1"))["decision"] == "REQUIRE_APPROVAL"
+
+
+def test_webhook_redirect_is_rejected(monkeypatch, caplog):
+    from src.integrations.slack_notifier import SlackNotifier
+
+    notifier = SlackNotifier.__new__(SlackNotifier)
+    notifier.webhook_url = "https://hooks.slack.com/services/test-private-path"
+    post = MagicMock(return_value=MagicMock(status_code=307))
+    monkeypatch.setattr("requests.post", post)
+    with pytest.raises(RuntimeError):
+        notifier._send_slack_message({})
+    assert post.call_args.kwargs["allow_redirects"] is False
+    assert "test-private-path" not in caplog.text
+
+
+def test_internal_addresses_stay_local(monkeypatch):
+    from src.integrations.intel import ThreatIntelService
+
+    monkeypatch.delenv("LAB_MOCK_INTEL", raising=False)
+    get = MagicMock()
+    monkeypatch.setattr("requests.get", get)
+    intel = ThreatIntelService()
+    intel.vt_api_key = intel.abuse_api_key = "test"
+    for value in ("10.1.2.3", "::1", "internal.example", "169.254.169.254"):
+        assert "error" in intel.get_ip_report(value)
+    get.assert_not_called()
+
+
+@pytest.mark.parametrize("backend", ["dynamodb", "firestore", "unsupported"])
+def test_misconfigured_approval_store_fails_closed(monkeypatch, backend):
+    from src.core.approval_store import get_approval_store
+
+    monkeypatch.setenv("APPROVAL_STORE", backend)
+    monkeypatch.delenv("APPROVAL_TABLE", raising=False)
+    monkeypatch.setenv("APPROVAL_FIRESTORE_COLLECTION", "")
+    with pytest.raises(ValueError):
+        get_approval_store()

@@ -17,7 +17,10 @@ variable "region" {
 variable "message_processor_image" {
   description = "Container image for message processor"
   type        = string
-  default     = "us-central1-docker.pkg.dev/PROJECT_ID/soar/message-processor:latest"
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.message_processor_image))
+    error_message = "Use an immutable image reference."
+  }
 }
 
 variable "labels" {
