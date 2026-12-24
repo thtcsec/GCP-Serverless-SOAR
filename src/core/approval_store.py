@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from decimal import Decimal
 from threading import RLock
@@ -205,6 +206,8 @@ class FirestoreApprovalStore(ApprovalStore):
 
     def get(self, incident_id: str) -> dict[str, Any] | None:
         snap = self._col.document(incident_id).get()
+        if isinstance(snap, Awaitable):
+            raise TypeError("FirestoreApprovalStore requires a synchronous Firestore client")
         return snap.to_dict() if snap.exists else None
 
     def update_status(self, incident_id: str, status: str, *, actor: str = "") -> dict[str, Any] | None:
@@ -213,8 +216,7 @@ class FirestoreApprovalStore(ApprovalStore):
         if actor:
             payload["actor"] = actor
         ref.update(payload)
-        snap = ref.get()
-        return snap.to_dict() if snap.exists else None
+        return self.get(incident_id)
 
 
 def get_approval_store() -> ApprovalStore:
