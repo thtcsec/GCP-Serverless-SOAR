@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -36,6 +35,8 @@ class UnifiedIncident(BaseModel):
     resource_type: str = ""
     risk_score: float = 0.0
     decision: str = "IGNORE"
+    correlation_scope: str = ""
+    event_counts: tuple[int, int, int] = (0, 0, 0)
     anomaly_score: float = 0.0
     threat_classification: dict[str, Any] = Field(default_factory=dict)
     intel_summary: dict[str, Any] = Field(default_factory=dict)
@@ -64,6 +65,17 @@ class EventNormalizer:
     """Normalize native GCP security events into UnifiedIncident objects."""
 
     @staticmethod
+    def _identity(event: dict[str, Any], fallback: str) -> str:
+        import json
+
+        from .event_guard import event_identity
+
+        key = event_identity(event)
+        if key is event:
+            key = {k: v for k, v in event.items() if k not in {"dry_run", "preview_only", "execution_mode"}}
+        return json.dumps([fallback, key], sort_keys=True, default=str)
+
+    @staticmethod
     def _generate_id(event_type: str, resource: str, timestamp: str) -> str:
         raw = f"{event_type}:{resource}:{timestamp}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -88,8 +100,8 @@ class EventNormalizer:
 
         source_ip = source_props.get("sourceIp", "")
         actor = source_props.get("principalEmail", "")
-        ts = event_data.get("eventTime", datetime.now(UTC).isoformat())
-        incident_id = cls._generate_id("scc", resource_name, ts)
+        ts = event_data.get("eventTime") or ""
+        incident_id = cls._generate_id("scc", cls._identity(event_data, resource_name), ts)
 
         correlation_keys = [k for k in [source_ip, actor, resource_name] if k]
 
@@ -119,9 +131,9 @@ class EventNormalizer:
         source_ip = request.get("callerIp", "")
         action = proto.get("methodName", "")
         resource_name = proto.get("resourceName", "")
-        ts = event_data.get("timestamp", datetime.now(UTC).isoformat())
+        ts = event_data.get("timestamp") or ""
 
-        incident_id = cls._generate_id("iam_audit", resource_name, ts)
+        incident_id = cls._generate_id("iam_audit", cls._identity(event_data, resource_name), ts)
         correlation_keys = [k for k in [source_ip, actor, resource_name] if k]
 
         return UnifiedIncident(
@@ -148,7 +160,7 @@ class EventNormalizer:
         actor = auth_info.get("principalEmail", "unknown")
         action = proto.get("methodName", "")
         resource_name = proto.get("resourceName", "")
-        ts = event_data.get("timestamp", datetime.now(UTC).isoformat())
+        ts = event_data.get("timestamp") or ""
 
         # Extract bucket name from resource
         bucket = ""
@@ -157,7 +169,7 @@ class EventNormalizer:
             if len(parts) > 1:
                 bucket = parts[1].split("/")[0]
 
-        incident_id = cls._generate_id("storage_audit", resource_name, ts)
+        incident_id = cls._generate_id("storage_audit", cls._identity(event_data, resource_name), ts)
         correlation_keys = [k for k in [actor, bucket] if k]
 
         return UnifiedIncident(

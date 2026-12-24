@@ -7,12 +7,14 @@ All risk scoring happens here — playbooks must not re-score independently.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+import math
+import os
 from typing import Any
 
 from ..integrations.anomaly_detector import AnomalyDetector
 from ..integrations.intel import ThreatIntelService
 from ..integrations.scoring import ScoringEngine
+from .correlator import event_time, keys, scope
 from .event_normalizer import UnifiedIncident
 
 logger = logging.getLogger("gcp-soar.policy")
@@ -40,14 +42,14 @@ class PolicyEngine:
     ) -> None:
         self._intel = intel_service or ThreatIntelService()
         self._scoring = scoring_engine or ScoringEngine()
-        self._anomaly = anomaly_detector or AnomalyDetector()
+        self._anomaly = anomaly_detector or AnomalyDetector.configured()
 
     def evaluate(self, incident: UnifiedIncident) -> dict[str, Any]:
         """
         Enrich and score an incident. Updates *incident* in place and returns
         the scoring payload consumed by the pipeline and audit trail.
         """
-        if incident.raw_event_type in _EVALUATE_TYPES:
+        if incident.raw_event_type in _EVALUATE_TYPES and not self._review_reason(incident):
             return self._evaluate_storage(incident)
 
         if incident.raw_event_type == "IAMAuditEvent":
@@ -94,8 +96,8 @@ class PolicyEngine:
         base_risk = 6.0 if any(m in action for m in HIGH_RISK_IAM_METHODS) else 4.0
         if caller_ip and not caller_ip.startswith(("compute.google", "container.google")):
             base_risk += 2.0
-        hour = datetime.now(UTC).hour
-        if hour >= 23 or hour <= 5:
+        ts = event_time(incident.timestamp)
+        if ts and (ts.hour >= 23 or ts.hour <= 5):
             base_risk += 2.0
         base_risk = min(base_risk, 10.0)
 
@@ -136,16 +138,15 @@ class PolicyEngine:
         intel_report: dict[str, Any],
         base_severity: float,
     ) -> dict[str, Any]:
-        features = self._build_anomaly_features(incident, intel_report, base_severity)
-        anomaly_score = self._anomaly.predict(features)
-        if anomaly_score == 0.0 and len(self._anomaly._history) < 2:
-            anomaly_score = self._heuristic_anomaly(features)
-        self._observe_anomaly(features)
-
+        features = self._build_anomaly_features(incident)
+        field, value = next(iter(keys(incident)), ("", ""))
+        entity = f"{incident.platform}:{scope(incident)}:{field}:{value}"
+        anomaly_score = self._anomaly.predict(features, entity=entity) if features and incident.event_counts[0] else 0.0
         result = self._scoring.calculate_risk_score(
             intel_report,
             base_severity,
             anomaly_score=anomaly_score,
+            review_reason=self._review_reason(incident),
         )
         result["anomaly_score"] = anomaly_score
         breakdown = dict(result.get("breakdown") or {})
@@ -154,43 +155,30 @@ class PolicyEngine:
         self._apply_result(incident, result)
         return result
 
-    def _observe_anomaly(self, features: dict[str, float]) -> None:
-        try:
-            self._anomaly._history.append(self._anomaly._extract_features(features))
-            if len(self._anomaly._history) > 500:
-                self._anomaly._history = self._anomaly._history[-500:]
-        except Exception as exc:
-            logger.debug("anomaly observe skipped: %s", exc)
+    @staticmethod
+    def _review_reason(incident: UnifiedIncident) -> str:
+        if incident.severity.strip().upper() == "CRITICAL":
+            return "critical finding"
+        for field, name in (("resource", "PROTECTED_RESOURCES"), ("action", "HIGH_IMPACT_ACTIONS")):
+            values = {v.strip() for v in os.getenv(name, "").split(",") if v.strip()}
+            if getattr(incident, field) in values:
+                return name.lower()
+        return ""
 
     @staticmethod
-    def _build_anomaly_features(
-        incident: UnifiedIncident,
-        intel_report: dict[str, Any],
-        base_severity: float,
-    ) -> dict[str, float]:
-        now = datetime.now(UTC)
-        abuse = float(intel_report.get("abuseipdb", {}).get("abuseConfidenceScore", 0) or 0)
-        vt = float(intel_report.get("virustotal", {}).get("malicious", 0) or 0)
+    def _build_anomaly_features(incident: UnifiedIncident) -> dict[str, float]:
+        ts = event_time(incident.timestamp)
+        if not ts:
+            return {}
+        angle = math.tau * (ts.hour * 60 + ts.minute) / 1440
+        one, five, hour = incident.event_counts
         return {
-            "hour_of_day": float(now.hour),
-            "day_of_week": float(now.weekday()),
-            "ip_reputation_score": max(abuse, vt * 10.0),
-            "action_risk_level": float(base_severity),
-            "request_frequency": float(len(incident.related_incidents) + 1),
+            "hour_sin": math.sin(angle),
+            "hour_cos": math.cos(angle),
+            "events_1m": float(one),
+            "events_5m": float(five),
+            "events_60m": float(hour),
         }
-
-    @staticmethod
-    def _heuristic_anomaly(features: dict[str, float]) -> float:
-        hour = features.get("hour_of_day", 12.0)
-        risk = features.get("action_risk_level", 0.0)
-        ip_rep = features.get("ip_reputation_score", 0.0)
-        if ip_rep >= 80:
-            return -0.8
-        if (hour >= 23 or hour <= 5) and risk >= 7:
-            return -0.7
-        if risk >= 9:
-            return -0.55
-        return 0.0
 
     @staticmethod
     def _apply_result(incident: UnifiedIncident, result: dict[str, Any]) -> None:

@@ -25,8 +25,7 @@ if "src" not in sys.modules:
     src_module.__path__ = [src_dir]
     sys.modules["src"] = src_module
 
-from .handlers import handle_event, registry  # noqa: E402
-from .integrations.scoring import ScoringEngine  # noqa: E402
+from .handlers import handle_event  # noqa: E402
 
 logger = logging.getLogger("gcp-soar.entrypoint")
 
@@ -34,19 +33,7 @@ logger = logging.getLogger("gcp-soar.entrypoint")
 @functions_framework.http
 def health(request):
     """HTTP liveness / status probe (deploy with entry_point=health if needed)."""
-    payload = {
-        "status": "ok",
-        "service": "soar-incident-responder",
-        "pipeline": "IncidentPipeline",
-        "playbooks_registered": [p.__class__.__name__ for p in registry._playbooks],
-        "scoring": {
-            "ignore_threshold": ScoringEngine.IGNORE_THRESHOLD,
-            "auto_isolate_threshold": ScoringEngine.AUTO_ISOLATE_THRESHOLD,
-            "formula": "(vt_malicious*2) + (abuse_score*0.5) + (severity*3) + anomaly_boost",
-        },
-        "project": os.environ.get("GCLOUD_PROJECT") or os.environ.get("GCP_PROJECT") or "",
-        "region": os.environ.get("FUNCTION_REGION") or os.environ.get("GOOGLE_CLOUD_REGION") or "",
-    }
+    payload = {"status": "ok"}
     return (json.dumps(payload), 200, {"Content-Type": "application/json"})
 
 

@@ -1,21 +1,23 @@
 # ============================
 # GCP SOAR - Runtime Dependencies
 # ============================
-google-cloud-compute==1.15.0
-google-cloud-securitycenter==1.25.0
-google-cloud-logging==3.8.0
-google-cloud-resource-manager==1.11.0
-google-cloud-iam==2.16.0
-google-cloud-pubsub==2.29.0
-google-cloud-storage==2.19.0
-google-cloud-firestore==2.19.0
-google-cloud-workflows==1.14.0
-google-cloud-monitoring==2.19.0
+google-cloud-compute==1.48.0
+google-cloud-securitycenter==1.45.0
+google-cloud-logging==3.16.0
+google-cloud-resource-manager==1.18.0
+google-cloud-iam==2.24.0
+google-cloud-pubsub==2.39.0
+google-cloud-storage==3.18.2
+google-cloud-firestore==2.27.0
+google-cloud-workflows==1.23.0
+google-cloud-monitoring==2.31.0
 opentelemetry-api==1.45.2
 opentelemetry-sdk==1.45.2
 opentelemetry-exporter-gcp-trace==1.9.0
 requests>=2.32.4
-functions-framework==3.4.0
+functions-framework==3.10.3
 pydantic==2.5.3
 kubernetes>=32.0.0
 google-api-python-client>=2.0.0
+Flask==3.1.3
+protobuf==5.29.6

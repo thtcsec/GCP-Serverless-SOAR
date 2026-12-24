@@ -93,7 +93,7 @@ sequenceDiagram
         CF->>P: IncidentPipeline.process()
         P->>P: normalize + correlate
         P->>PE: evaluate()
-        PE-->>P: AUTO_ISOLATE (score ≥ 70)
+        PE-->>P: AUTO_ISOLATE (score ≥ 70, gates passed)
         P->>PB: PlaybookRegistry.dispatch()
     end
 
@@ -136,7 +136,7 @@ flowchart LR
 ### Unified Incident Pipeline
 - **Single hot path:** `handlers.handle_event()` → `IncidentPipeline.process()`
 - **7 playbooks** registered in `handlers.py`
-- **Human approval:** `REQUIRE_APPROVAL` (score 40–69) → Slack notify (includes anomaly score and MITRE TTPs), no auto-remediation. A Markdown incident report is written for `REQUIRE_APPROVAL` and `AUTO_ISOLATE`. Lab Terraform creates the default Firestore database and sets `APPROVAL_STORE=firestore` (`soar_pending_approvals`) on the responder functions so pending records survive cold starts.
+- **Human approval:** `REQUIRE_APPROVAL` (score 40–69 or safety override) → Slack notify (includes anomaly score and MITRE TTPs), no auto-remediation. A Markdown incident report is written for `REQUIRE_APPROVAL` and `AUTO_ISOLATE`. Lab Terraform creates the default Firestore database and sets `APPROVAL_STORE=firestore` (`soar_pending_approvals`) on the responder functions so pending records survive cold starts.
 - **Policy bands (Nickel):** `config/soar_policy.ncl` → `config/soar_policy.json` → `ScoringEngine` (`IGNORE` &lt;40 / `REQUIRE_APPROVAL` 40–69 / `AUTO_ISOLATE` ≥70). CI runs `python scripts/check_ncl_export.py`.
 - **Legacy:** `src/workflow/_legacy.py` delegates to `handle_event()` for old Terraform entry points
 
@@ -165,14 +165,22 @@ flowchart LR
 
 ### Multi-Cloud Orchestration
 - **Unified Event Normalizer** converts SCC/AuditLog events into a standard `UnifiedIncident` schema
-- **Incident Correlator** groups related alerts by shared IOCs (IP, actor, ±5 min time window)
-- **Campaign Detection** via BFS clustering for multi-stage attack identification
+- **Incident Correlator** requires an actor or resource match within five minutes. Shared IP alone cannot connect two incidents. Campaign members must match the seed directly.
+- The in-memory index retains at most 10,000 events for one hour per warm instance. For durable queries, set `CORRELATION_COLLECTION` to a dedicated Firestore subcollection name under `soar_entities/{entity}`. Enable timestamp TTL on `expires_at` for that collection group and grant read/write access. Provision separately from the approval store. Active rows include identities and IPs. Restrict access and monitor query volume per entity.
 
-### AI/ML Anomaly Detection
-- **Isolation Forest** model for behavioral anomaly detection
-- **Z-Score Fallback** when ML model is not yet trained
-- **Feature Vector**: `hour_of_day`, `day_of_week`, `ip_reputation_score`, `action_risk_level`, `request_frequency`
-- **Enhanced Scoring**: anomaly boost (+15) automatically raises risk level
+### Approval and scoring safeguards
+
+The 40/70 bands are provisional. CRITICAL findings and maximum severity always require analyst approval, even at 30 or 100 points. Configure comma-separated exact matches in `PROTECTED_RESOURCES` and `HIGH_IMPACT_ACTIONS` to require review before dispatch, including storage evaluation. Both lists default to empty. They refer to the normalized resource and incoming action. Review each playbook's downstream operations separately.
+
+Missing intelligence is marked `UNKNOWN` or `PARTIAL` and blocks score-based automatic isolation. Explicit zero reports count as observations. The production score retains its existing weights. `risk_v2_shadow` reports a separate normalized score and observed weight coverage for evaluation. Coverage is not calibrated confidence. Severity, intelligence, asset criticality, anomaly and impact have weights 30/20/20/15/15. The current pipeline omits asset and impact inputs, uses the larger of AbuseIPDB confidence and capped 5 × VT count, and renormalizes observed weights.
+
+Slack buttons require `SLACK_SIGNING_SECRET` and `SLACK_APPROVER_IDS` (comma-separated workspace and member ID pairs such as `T123:U456`). Configure the interaction handler against the same durable approval store as the responder. Requests outside ±300 seconds fail verification. Direct `approval_action` commands including status are disabled by default. Enable `ALLOW_DIRECT_APPROVALS=true` only in an isolated lab where every caller is trusted to approve. The payload's actor field is self-reported. Health checks return only `{"status":"ok"}`.
+
+### Behavioral anomaly detection
+
+Set `ANOMALY_BASELINE_FILE` to a trusted JSON file with `schema` equal to 2 and `entities` mapping `platform:scope:actor:value` (or `platform:scope:resource:value`) to at least 100 reviewed normal vectors each, oldest first. Each vector contains `hour_sin`, `hour_cos` (UTC time of day) and `events_1m`, `events_5m`, `events_60m` including the current event. These count pipeline events for the actor, falling back to resource. Missing or timezone-naive timestamps skip correlation and behavioral inference.
+
+The first 80% fit a detector at initialization. The last 20% calibrate a 5% upper-tail decision. Default deployments use maximum absolute Z-score. Isolation Forest requires separately packaged scikit-learn. With no matching baseline the anomaly boost is zero. Incoming incidents never retrain the detector.
 
 ### Process-Level Containment (Compute Engine)
 - **Kill malicious processes** directly on GCE via metadata scripts
