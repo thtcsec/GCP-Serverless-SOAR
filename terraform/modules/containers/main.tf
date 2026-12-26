@@ -243,6 +243,10 @@ resource "google_project_iam_member" "forensics_worker_compute" {
 # Storage Bucket for Forensics
 # ==========================================
 resource "google_storage_bucket" "forensics_bucket" {
+  logging {
+    log_bucket        = var.protection.access_log_bucket
+    log_object_prefix = "${var.project_id}/forensics_bucket"
+  }
   name          = "${var.project_id}-soar-forensics-${var.environment}"
   location      = var.region
   storage_class = "STANDARD"
@@ -277,6 +281,7 @@ resource "google_storage_bucket" "forensics_bucket" {
 # Artifact Registry for Container Images
 # ==========================================
 resource "google_artifact_registry_repository" "soar_containers" {
+  kms_key_name  = var.protection.registry_key
   location      = var.region
   repository_id = "soar-containers"
   description   = "SOAR container images repository"

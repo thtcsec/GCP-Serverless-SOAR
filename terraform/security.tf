@@ -1,6 +1,7 @@
 # Pub/Sub Topic to receive Security Command Center findings
 resource "google_pubsub_topic" "scc_findings_topic" {
-  name = "scc-high-severity-findings"
+  kms_key_name = var.protection.pubsub_key
+  name         = "scc-high-severity-findings"
 }
 
 # Note: Security Command Center requires Organization-level access to configure Continuous Exports via Terraform
@@ -34,7 +35,8 @@ resource "google_project_iam_member" "responder" {
 
 # Do not send alerts back into the finding trigger.
 resource "google_pubsub_topic" "responder_alerts" {
-  name = "soar-responder-alerts"
+  kms_key_name = var.protection.pubsub_key
+  name         = "soar-responder-alerts"
 }
 
 resource "google_pubsub_topic_iam_member" "publish_alerts" {

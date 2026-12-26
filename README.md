@@ -174,13 +174,13 @@ Review the Terraform plan before upgrading. The following defaults change what t
 
 - The lab responder can modify the target VM, snapshot its boot disk and disable keys on the target service account. Review project role bindings manually after key containment. SSH defaults to disabled. Set `forensic_jump_host_ip` to a trusted /32 only if private routing exists.
 - Set `response_buckets` to the exact GCS buckets eligible for protection. Storage analysis uses event time and requests approval before changing IAM or retention. Cloud Storage Data Access logs must be available to the responder. Alerts go to `soar-responder-alerts`. Subscribe a trusted consumer separately.
-- Replace the old Terraform webhook URL input with `slack_webhook_secret_id`, the ID of an existing Secret Manager secret. Review old state versions for previously supplied values. The integration module has a separate `integration_secret_ids` allowlist. The approval role is scoped to the default database and can access other collections there. Use a dedicated project for the lab.
+- Replace the old Terraform webhook URL input with `slack_webhook_secret_id`, the ID of an existing Secret Manager secret. Review old state versions for previously supplied values. The integration module grants each runtime access only to its channel secrets. The approval role is scoped to the default database and can access other collections there. Use a dedicated project for the lab.
 - Cross-project access is off by default. Cloud Run services use their assigned worker identities. Supply `worker_digests` with `message_processor`, `isolation_worker` and `forensics_worker`, each a verified `sha256:` digest. For the standalone `terraform/environments` entry point pass the GCS state bucket via `-backend-config=bucket=...`.
 - Process operations need an injected one-shot runner. Patching needs a client implementing `submit_patch`. Without it the helper returns a manual review plan. Neither helper installs a persistent VM startup script. The lab PowerShell preview prints status and latency without saving response bodies.
 - Mock intelligence defaults to off. Simulated scores require approval. Internal IP addresses stay local. A misspelled approval backend fails at startup. Configure durable storage explicitly in production.
-- CI builds and imports the responder ZIP outside the checkout. The separate enterprise integrations module is scaffolding. Its Slack, Jira and SIEM HTTP entry points are not exported by the responder ZIP. Keep those integrations disabled until dedicated handlers and invoker bindings are provided.
+- CI builds and imports the ZIP outside the checkout, including all seven function targets.
 - Functions accept internal ingress only. Use same-project Eventarc or Pub/Sub and verify invoker IAM before rollout. All four buckets enforce public access prevention. Source buckets keep noncurrent versions for 30 days before lifecycle deletion eligibility. The Shielded VM blocks project-wide SSH keys. Provision instance-specific access or OS Login before applying. Private Google Access is enabled on the subnet.
-- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. Checkov blocks regressions for the checks listed in `hard_fail_on` in `.github/workflows/ci.yml`. Remaining findings are advisory. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
+- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. All Checkov Terraform failures block CI. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
 
 ### Approval and scoring safeguards
 
@@ -398,3 +398,20 @@ a new approval after failure; failed or interrupted executions are never replaye
 Transport adapters propagate pipeline errors to their queue triggers. Enable retries and
 dead-letter handling in the deployed trigger. AWS SQS mappings use `ReportBatchItemFailures`
 to retry only failed records. Apply the Terraform mapping update when deploying this version.
+
+
+### Internal HTTP integrations and deployment prerequisites
+
+Publish a JSON incident such as `{"incident_id":"case-42","severity_classification":{"severity_level":"HIGH"}}` to the environment's integration events topic. Pub/Sub wraps the base64 data in `message.data`. Each enabled subscription uses OIDC and its own internal HTTP function. Restrict topic publishing to trusted incident producers. Verify the Pub/Sub service agent can mint OIDC tokens for the push identity.
+
+| Target | Fixed operation | Secret Manager IDs, prefixed with the environment and a hyphen |
+|---|---|---|
+| `slack_notify` | Send incident alert | `slack-webhook-url` |
+| `jira_handler` | Create ticket | `jira-url`, `jira-username`, `jira-api-token` |
+| `siem_forward` | Forward incident to Splunk | `siem-endpoint`, `siem-api-key` |
+
+Create secrets such as `dev-slack-webhook-url` before enabling each channel. Use HTTPS destinations. Each runtime reads its own secrets at startup. The push identity only needs invocation rights. POST bodies are limited to 512 KiB. Success returns 204. Invalid requests return 4xx and delivery errors return 503. Pub/Sub retries non-acknowledged messages. Duplicate notifications and tickets are possible. Test with a sandbox topic and sandbox destinations before enabling production publishing.
+
+Supply the required `protection` object with full Cloud KMS key names in `compute_key`, `pubsub_key` and `registry_key` plus a separate `access_log_bucket` name. Grant the corresponding service agents encrypt/decrypt on their respective keys. Match key locations to each service and grant the Cloud Storage analytics writer object creation on the log destination. Review VM disk and registry replacement plans before migration.
+
+**Irreversible change** — dev and prod require explicit `confirm_permanent_audit_lock` acknowledgement before applying the 365-day audit bucket lock. A locked retention period cannot be shortened or removed. Terraform also prevents destruction of the audit bucket. Review existing data, retention requirements and cost before approving.

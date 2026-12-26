@@ -23,6 +23,7 @@ resource "google_compute_instance" "target_vm" {
   }
 
   boot_disk {
+    kms_key_self_link = var.protection.compute_key
     initialize_params {
       image = "debian-cloud/debian-11"
       size  = 10

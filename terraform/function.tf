@@ -22,6 +22,10 @@ data "archive_file" "function_zip" {
 
 # Create a Cloud Storage bucket for the function source code
 resource "google_storage_bucket" "function_bucket" {
+  logging {
+    log_bucket        = var.protection.access_log_bucket
+    log_object_prefix = "${var.project_id}/function_bucket"
+  }
   name     = "${var.project_id}-soar-functions-src"
   location = var.region
 

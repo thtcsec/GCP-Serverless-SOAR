@@ -15,7 +15,8 @@ terraform {
 # Main Pub/Sub Topics
 # ==========================================
 resource "google_pubsub_topic" "security_events" {
-  name = "${var.environment}-soar-security-events"
+  kms_key_name = var.protection.pubsub_key
+  name         = "${var.environment}-soar-security-events"
 
   labels = merge(
     var.labels,
@@ -32,7 +33,8 @@ resource "google_pubsub_topic" "security_events" {
 # Dead Letter Topics
 # ==========================================
 resource "google_pubsub_topic" "security_events_dlq" {
-  name = "${var.environment}-soar-security-events-dlq"
+  kms_key_name = var.protection.pubsub_key
+  name         = "${var.environment}-soar-security-events-dlq"
 
   labels = merge(
     var.labels,

@@ -24,6 +24,7 @@ provider "google" {
 # Existing Infrastructure (basic setup)
 # ==========================================
 module "infra" {
+  protection = var.protection
   source     = "../"
   project_id = var.project_id
   region     = var.region
@@ -45,7 +46,8 @@ module "workflows" {
 }
 
 module "queues" {
-  source = "../modules/queues"
+  protection = var.protection
+  source     = "../modules/queues"
 
   environment             = var.environment
   project_id              = var.project_id
@@ -55,7 +57,8 @@ module "queues" {
 }
 
 module "containers" {
-  source = "../modules/containers"
+  protection = var.protection
+  source     = "../modules/containers"
 
   environment             = var.environment
   project_id              = var.project_id

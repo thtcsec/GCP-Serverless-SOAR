@@ -24,6 +24,7 @@ provider "google" {
 # Root infra (network, security, compute, function - single module)
 # ==========================================
 module "infra" {
+  protection              = var.protection
   slack_webhook_secret_id = var.slack_webhook_secret_id
   response_buckets        = var.response_buckets
   source                  = "../../"
@@ -37,7 +38,9 @@ module "infra" {
 # Security Enterprise (from modules/)
 # ==========================================
 module "security_enterprise" {
-  source = "../../modules/security"
+  confirm_permanent_audit_lock = var.confirm_permanent_audit_lock
+  protection                   = var.protection
+  source                       = "../../modules/security"
 
   environment = var.environment
   project_id  = var.project_id
@@ -65,7 +68,8 @@ module "workflows" {
 }
 
 module "queues" {
-  source = "../../modules/queues"
+  protection = var.protection
+  source     = "../../modules/queues"
 
   environment             = var.environment
   project_id              = var.project_id
@@ -75,7 +79,8 @@ module "queues" {
 }
 
 module "containers" {
-  source = "../../modules/containers"
+  protection = var.protection
+  source     = "../../modules/containers"
 
   environment             = var.environment
   project_id              = var.project_id
@@ -87,7 +92,8 @@ module "containers" {
 }
 
 module "integrations" {
-  source = "../../modules/integrations"
+  protection = var.protection
+  source     = "../../modules/integrations"
 
   environment              = var.environment
   project_id               = var.project_id

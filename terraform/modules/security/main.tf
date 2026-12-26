@@ -76,6 +76,21 @@ resource "google_project_iam_member" "target_response" {
 # Centralized Logging Bucket
 # ==========================================
 resource "google_storage_bucket" "central_logs" {
+  retention_policy {
+    retention_period = 31536000
+    is_locked        = true
+  }
+  lifecycle {
+    prevent_destroy = true
+    precondition {
+      condition     = var.confirm_permanent_audit_lock
+      error_message = "Review the irreversible 365-day audit bucket lock before opting in."
+    }
+  }
+  logging {
+    log_bucket        = var.protection.access_log_bucket
+    log_object_prefix = "${var.project_id}/central_logs"
+  }
   name          = "${var.project_id}-soar-central-logs-${var.environment}"
   location      = var.region
   storage_class = "STANDARD"
@@ -157,8 +172,9 @@ resource "google_project_service" "etd_api" {
 
 # Pub/Sub topic for ETD findings
 resource "google_pubsub_topic" "etd_findings" {
-  name    = "${var.environment}-soar-etd-findings"
-  project = var.project_id
+  kms_key_name = var.protection.pubsub_key
+  name         = "${var.environment}-soar-etd-findings"
+  project      = var.project_id
 
   labels = merge(
     var.labels,

@@ -57,7 +57,7 @@ jobs:
         import sys
         sys.path.insert(0, ".")
         import main
-        for name in ("soar_responder", "sa_compromise_responder", "storage_exfil_responder", "queue_processor"):
+        for name in ("soar_responder", "sa_compromise_responder", "storage_exfil_responder", "queue_processor", "slack_notify", "jira_handler", "siem_forward"):
             assert callable(getattr(main, name)), name
         PY
 
@@ -129,5 +129,4 @@ jobs:
       with:
         directory: terraform/
         framework: terraform
-        hard_fail_on: "CKV_GCP_32,CKV_GCP_39,CKV_GCP_74,CKV_GCP_78,CKV_GCP_114,CKV_GCP_124"
         output_format: cli
