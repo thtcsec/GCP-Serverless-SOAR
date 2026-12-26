@@ -45,6 +45,22 @@ jobs:
         pip install -r requirements.txt
         pip install ruff==0.17.4 pip-audit==2.10.1
 
+    - name: Smoke test the packaged responder outside the checkout
+      env:
+        PROJECT_ID: soar-ci
+      run: |
+        bash scripts/build_release_artifacts.sh ci
+        mkdir "$RUNNER_TEMP/function"
+        unzip -q dist/soar-function-vci.zip -d "$RUNNER_TEMP/function"
+        cd "$RUNNER_TEMP/function"
+        python -I - <<'PY'
+        import sys
+        sys.path.insert(0, ".")
+        import main
+        for name in ("soar_responder", "sa_compromise_responder", "storage_exfil_responder", "queue_processor"):
+            assert callable(getattr(main, name)), name
+        PY
+
     - name: Install Nickel
       run: |
         curl -fsSL -o /tmp/nickel "https://github.com/nickel-lang/nickel/releases/download/1.14.0/nickel-x86_64-linux"
@@ -113,5 +129,5 @@ jobs:
       with:
         directory: terraform/
         framework: terraform
-        soft_fail: true
+        hard_fail_on: "CKV_GCP_32,CKV_GCP_39,CKV_GCP_74,CKV_GCP_78,CKV_GCP_114,CKV_GCP_124"
         output_format: cli

@@ -18,11 +18,12 @@ rm -rf "$DIST"
 mkdir -p "$BUILD"
 
 echo "==> Copying Cloud Function source (src/)"
-cp -a "$ROOT/src/." "$BUILD/"
-# requirements at function root for Cloud Build
-cp "$ROOT/src/requirements.txt" "$BUILD/requirements.txt"
-find "$BUILD" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
-find "$BUILD" -type f -name '*.pyc' -delete 2>/dev/null || true
+# Match the Terraform package layout and exclude local non-code files.
+(
+  cd "$ROOT"
+  find src -type f -name '*.py' -exec cp --parents -t "$BUILD" {} +
+)
+cp "$ROOT/src/main.py" "$ROOT/src/requirements.txt" "$BUILD/"
 
 echo "==> Zipping $ZIP_NAME"
 (

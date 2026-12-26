@@ -2,7 +2,22 @@
 data "archive_file" "function_zip" {
   type        = "zip"
   output_path = "${path.module}/soar_function.zip"
-  source_dir  = "${path.module}/../src"
+  # Package only runtime code and dependencies, excluding local credentials and state.
+  dynamic "source" {
+    for_each = fileset("${path.module}/../src", "**/*.py")
+    content {
+      filename = "src/${source.value}"
+      content  = file("${path.module}/../src/${source.value}")
+    }
+  }
+  source {
+    filename = "requirements.txt"
+    content  = file("${path.module}/../src/requirements.txt")
+  }
+  source {
+    filename = "main.py"
+    content  = file("${path.module}/../src/main.py")
+  }
 }
 
 # Create a Cloud Storage bucket for the function source code
@@ -11,11 +26,25 @@ resource "google_storage_bucket" "function_bucket" {
   location = var.region
 
   uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle_rule {
+    condition {
+      days_since_noncurrent_time = 30
+    }
+    action {
+      type = "Delete"
+    }
+  }
 }
 
 # Upload the ZIP to the bucket
 resource "google_storage_bucket_object" "function_archive" {
-  name   = "soar-source-${data.archive_file.function_zip.output_md5}.zip"
+  name   = "soar-source-${data.archive_file.function_zip.output_sha256}.zip"
   bucket = google_storage_bucket.function_bucket.name
   source = data.archive_file.function_zip.output_path
 }
@@ -40,6 +69,7 @@ resource "google_cloudfunctions2_function" "soar_responder_function" {
   }
 
   service_config {
+    ingress_settings      = "ALLOW_INTERNAL_ONLY"
     max_instance_count    = var.function_max_instances
     min_instance_count    = var.function_min_instances
     available_memory      = var.function_memory
@@ -91,6 +121,7 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
   }
 
   service_config {
+    ingress_settings      = "ALLOW_INTERNAL_ONLY"
     max_instance_count    = var.function_max_instances
     min_instance_count    = var.function_min_instances
     available_memory      = var.function_memory
@@ -145,6 +176,7 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
   }
 
   service_config {
+    ingress_settings      = "ALLOW_INTERNAL_ONLY"
     max_instance_count    = var.function_max_instances
     min_instance_count    = var.function_min_instances
     available_memory      = var.function_memory

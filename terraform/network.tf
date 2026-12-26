@@ -11,6 +11,8 @@ resource "google_compute_subnetwork" "soar_subnet" {
   region        = var.region
   network       = google_compute_network.soar_vpc.id
 
+  private_ip_google_access = true
+
   log_config {
     aggregation_interval = "INTERVAL_5_SEC"
     flow_sampling        = 1.0
