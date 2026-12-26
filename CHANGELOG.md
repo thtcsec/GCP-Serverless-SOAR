@@ -5,6 +5,27 @@ All notable changes to **GCP Serverless SOAR** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-rc.1] - 2026-12-26
+
+**Release candidate for sandbox evaluation.** Read the [v2 to v3 migration guide](https://github.com/thtcsec/GCP-Serverless-SOAR/blob/v3.0.0-rc.1/MIGRATION_v3.md) before changing infrastructure.
+
+### Breaking changes
+
+- Terraform requires a protection object for service-specific Cloud KMS keys and an access log bucket. Dev and prod require explicit acknowledgement of a permanent audit bucket lock.
+- Responders use internal ingress and a dedicated Eventarc identity. The three integration runtimes now have separate identities and secret grants.
+
+### Delivery and response
+
+- SCC ingestion accepts wrapped continuous exports and direct findings. Function packages preserve Python imports and propagate the configured region and zone.
+- Slack, Jira and SIEM have separate HTTP push targets. Invalid messages are rejected and delivery failures return 503.
+- Storage buckets enforce public access prevention. VM defaults include Shielded VM controls and block project-wide SSH keys.
+
+### Shared safeguards
+
+- Weighted correlation and behavioral baselines inform scoring. Critical findings require analyst review. Duplicate delivery and approval deadlines are checked.
+- CI scans Git history and dependencies, validates locked Terraform providers and blocks failed Checkov checks.
+- Linux Python 3.12 package tests used simulated external services. Terraform previews used stand-in inputs. Live deployment and rollback remain unverified.
+
 ## [2.1.4] — 2026-09-28
 
 ### Added

@@ -49,7 +49,7 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS
             dist/CHANGELOG.md
-            dist/MIGRATION_v2.md
+            dist/MIGRATION_v3.md
 
   publish:
     needs: build
@@ -67,6 +67,15 @@ jobs:
         run: |
           cd dist
           sha256sum *.zip | cmp - SHA256SUMS
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## / { if (found) exit; found = ($2 == "[" version "]"); next }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+          flags=(--latest)
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
+            flags=(--prerelease --latest=false)
+          fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
-            --title "GCP Serverless SOAR $GITHUB_REF_NAME" --notes-file CHANGELOG.md \
-            --generate-notes --latest ./*.zip SHA256SUMS CHANGELOG.md MIGRATION_v2.md
+            --title "GCP Serverless SOAR $GITHUB_REF_NAME" --notes-file release-notes.md \
+            "${flags[@]}" ./*.zip SHA256SUMS CHANGELOG.md MIGRATION_v3.md

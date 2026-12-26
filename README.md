@@ -17,7 +17,7 @@
 
 Automated security incident response platform that detects threats using Security Command Center and automatically isolates compromised resources while preserving forensic evidence.
 
-**[🇬🇧 English Architecture Guide](./ARCHITECTURE.md) | [🇻🇳 Bản giải thích tiếng Việt](./ARCHITECTURE_vi.md) | [Changelog](./CHANGELOG.md) | [Migrate v1→v2](./MIGRATION_v2.md)**
+**[🇬🇧 English Architecture Guide](./ARCHITECTURE.md) | [🇻🇳 Bản giải thích tiếng Việt](./ARCHITECTURE_vi.md) | [Changelog](./CHANGELOG.md) | [Migrate v2 to v3](./MIGRATION_v3.md) | [Migrate v1→v2](./MIGRATION_v2.md)**
 
 ## 🏗️ Architecture Overview
 
@@ -257,41 +257,22 @@ This will launch an interactive menu allowing you to:
 
 ## 🚀 Deployment
 
-We provide a fully automated deployment script for the entire platform.
+### Plan before deployment
 
-**👉 Please see the comprehensive [Deployment Guide (Deployment.md)](./Deployment.md) for full pre-requisites, step-by-step instructions, and troubleshooting.**
+The legacy deploy scripts can create infrastructure and apply changes immediately. For a review, use the Terraform root directly. Confirm the account, region, backend and workspace first. An empty state can produce a create-only plan even when resources already exist. Reconcile ownership before deploying. Keep local variable files outside version control.
 
-### Environment Structure
-```
-terraform/
-├── modules/                    # Reusable modules
-│   ├── workflows/             # Cloud Workflows
-│   ├── queues/                # Pub/Sub and Eventarc
-│   ├── containers/            # Cloud Run workers
-│   └── security/              # Multi-project security
-├── environments/               # Environment-specific configs
-│   ├── dev/                   # Development environment
-│   ├── staging/               # Staging environment
-│   └── prod/                  # Production environment
-└── existing/                  # Original basic setup
-```
+1. Confirm the active project, Application Default Credentials and IAM access to look up the intended function. Check Compute Engine, Cloud KMS, Cloud Resource Manager, Firestore, Pub/Sub, Eventarc, Cloud Run, Cloud Functions, Cloud Build and Artifact Registry APIs. Secret Manager is needed for configured integrations.
+2. Supply `project_id`, `region`, `zone` and the `protection` object described below. Confirm service-agent permissions on the real keys and log destination. Root uses local state. The environment roots use separate GCS backends. Check existing default Firestore databases before creating one.
+3. For enterprise environments, verify that the three worker digests already exist. Bootstrap and reconcile the registry before deploying workers. Review the irreversible audit retention lock separately.
 
-### TL;DR Quick Deploy
 ```bash
-# 1. Clone the repository
-git clone https://github.com/thtcsec/GCP-Serverless-SOAR.git
-cd GCP-Serverless-SOAR
-
-# Optional: quick local diagnostics on Windows / PowerShell
-.\scripts\doctor.ps1
-
-# 2. Run the deployment script (deploys Terraform, builds Cloud Run containers, sets up Secrets)
-./scripts/deploy.sh prod deploy
-
-# 3. Configure Integrations (Slack/Jira)
-gcloud secrets create slack-webhook-url --replication-policy automatic
-echo "YOUR_WEBHOOK_URL" | gcloud secrets versions add slack-webhook-url --data-file=-
+terraform -chdir=terraform init -input=false -lockfile=readonly
+terraform -chdir=terraform plan -input=false -var-file=/absolute/path/lab.tfvars -detailed-exitcode
 ```
+
+The SCC adapter accepts continuous export messages containing `finding` and direct findings. Eventarc uses a dedicated trigger identity with invocation rights scoped to responder services. Optional audit responders filter IAM key creation and Storage object reads. Verify Data Access audit logging before testing object reads.
+
+Exit code 2 means Terraform proposes changes. It does not establish deployability. Check signed artifacts or container digests, runtime permissions, quotas and event delivery separately. Prerelease tags such as `v3.0.0-rc.1` are published as prereleases without changing Latest.
 
 ## 📊 Security Coverage
 

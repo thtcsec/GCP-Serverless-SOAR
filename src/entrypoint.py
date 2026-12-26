@@ -68,6 +68,11 @@ def soar_responder(cloud_event):
     """Pub/Sub adapter (SCC / security findings)."""
     try:
         event_data = _decode_pubsub_cloud_event(cloud_event)
+        # SCC continuous exports wrap the finding in a NotificationMessage.
+        if isinstance(event_data, dict) and "finding" in event_data:
+            event_data = event_data["finding"]
+            if not isinstance(event_data, dict) or not {"category", "resourceName"} <= event_data.keys():
+                raise ValueError("Invalid SCC finding")
         _dispatch_event(event_data)
     except Exception as exc:
         logger.error("soar_responder failed: %s", exc)

@@ -59,7 +59,11 @@ resource "google_cloudfunctions2_function" "soar_responder_function" {
   location    = var.region
   description = "Unified SOAR incident handler — delegates to handlers.handle_event pipeline"
 
-  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
+  depends_on = [
+    google_secret_manager_secret_iam_member.slack_webhook,
+    google_project_iam_member.trigger_receiver,
+    google_project_iam_member.soar_firestore_user
+  ]
 
   build_config {
     runtime     = "python312"
@@ -91,16 +95,19 @@ resource "google_cloudfunctions2_function" "soar_responder_function" {
     }
 
     environment_variables = merge(local.approval_env, {
+      GCP_ZONE       = var.zone
+      GCP_REGION     = var.region
       LAB_MOCK_INTEL = var.lab_mock_intel ? "true" : "false"
       PROJECT_ID     = var.project_id
     })
   }
 
   event_trigger {
-    trigger_region = var.region
-    event_type     = "google.cloud.pubsub.topic.v1.messagePublished"
-    pubsub_topic   = google_pubsub_topic.scc_findings_topic.id
-    retry_policy   = "RETRY_POLICY_DO_NOT_RETRY"
+    service_account_email = google_service_account.event_trigger.email
+    trigger_region        = var.region
+    event_type            = "google.cloud.pubsub.topic.v1.messagePublished"
+    pubsub_topic          = google_pubsub_topic.scc_findings_topic.id
+    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
   }
 }
 
@@ -111,7 +118,11 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
   location    = var.region
   description = "SOAR adapter for IAM audit logs → handle_event()"
 
-  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
+  depends_on = [
+    google_secret_manager_secret_iam_member.slack_webhook,
+    google_project_iam_member.trigger_receiver,
+    google_project_iam_member.soar_firestore_user
+  ]
 
   build_config {
     runtime     = "python312"
@@ -143,6 +154,8 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
     }
 
     environment_variables = merge(local.approval_env, {
+      GCP_ZONE       = var.zone
+      GCP_REGION     = var.region
       PROJECT_ID     = var.project_id
       ALERT_TOPIC    = google_pubsub_topic.responder_alerts.name
       LAB_MOCK_INTEL = var.lab_mock_intel ? "true" : "false"
@@ -150,12 +163,17 @@ resource "google_cloudfunctions2_function" "sa_soar_responder_function" {
   }
 
   event_trigger {
-    trigger_region = var.region
-    event_type     = "google.cloud.audit.log.v1.written"
-    retry_policy   = "RETRY_POLICY_DO_NOT_RETRY"
+    service_account_email = google_service_account.event_trigger.email
+    trigger_region        = var.region
+    event_type            = "google.cloud.audit.log.v1.written"
+    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
     event_filters {
       attribute = "serviceName"
       value     = "iam.googleapis.com"
+    }
+    event_filters {
+      attribute = "methodName"
+      value     = "google.iam.admin.v1.CreateServiceAccountKey"
     }
   }
 }
@@ -166,7 +184,11 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
   location    = var.region
   description = "SOAR adapter for Storage audit logs → handle_event()"
 
-  depends_on = [google_secret_manager_secret_iam_member.slack_webhook]
+  depends_on = [
+    google_secret_manager_secret_iam_member.slack_webhook,
+    google_project_iam_member.trigger_receiver,
+    google_project_iam_member.soar_firestore_user
+  ]
 
   build_config {
     runtime     = "python312"
@@ -198,6 +220,8 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
     }
 
     environment_variables = merge(local.approval_env, {
+      GCP_ZONE               = var.zone
+      GCP_REGION             = var.region
       PROJECT_ID             = var.project_id
       ALERT_TOPIC            = google_pubsub_topic.responder_alerts.name
       EXFILTRATION_THRESHOLD = "10737418240"
@@ -206,12 +230,17 @@ resource "google_cloudfunctions2_function" "storage_soar_responder_function" {
   }
 
   event_trigger {
-    trigger_region = var.region
-    event_type     = "google.cloud.audit.log.v1.written"
-    retry_policy   = "RETRY_POLICY_DO_NOT_RETRY"
+    service_account_email = google_service_account.event_trigger.email
+    trigger_region        = var.region
+    event_type            = "google.cloud.audit.log.v1.written"
+    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
     event_filters {
       attribute = "serviceName"
       value     = "storage.googleapis.com"
+    }
+    event_filters {
+      attribute = "methodName"
+      value     = "storage.objects.get"
     }
   }
 }
@@ -222,4 +251,31 @@ resource "google_secret_manager_secret_iam_member" "slack_webhook" {
   secret_id = var.slack_webhook_secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.soar_function_sa.email}"
+}
+
+# The delivery identity can invoke only these services. It has no response credentials.
+resource "google_service_account" "event_trigger" {
+  account_id   = "soar-eventarc"
+  display_name = "SOAR Eventarc delivery"
+}
+
+resource "google_project_iam_member" "trigger_receiver" {
+  project = var.project_id
+  role    = "roles/eventarc.eventReceiver"
+  member  = "serviceAccount:${google_service_account.event_trigger.email}"
+}
+
+resource "google_cloud_run_service_iam_member" "trigger_invoker" {
+  for_each = merge(
+    { findings = google_cloudfunctions2_function.soar_responder_function.name },
+    var.enable_audit_log_responders ? {
+      iam     = google_cloudfunctions2_function.sa_soar_responder_function[0].name
+      storage = google_cloudfunctions2_function.storage_soar_responder_function[0].name
+    } : {}
+  )
+  project  = var.project_id
+  location = var.region
+  service  = each.value
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.event_trigger.email}"
 }
