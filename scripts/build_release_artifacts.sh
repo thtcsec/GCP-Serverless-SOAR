@@ -25,6 +25,12 @@ echo "==> Copying Cloud Function source (src/)"
 )
 cp "$ROOT/src/main.py" "$ROOT/src/requirements.txt" "$BUILD/"
 
+# Include only the reviewed runtime policy from config.
+test ! -L "$ROOT/config"
+test ! -L "$ROOT/config/soar_policy.json"
+mkdir -p "$BUILD/config"
+cp "$ROOT/config/soar_policy.json" "$BUILD/config/soar_policy.json"
+
 echo "==> Zipping $ZIP_NAME"
 (
   cd "$BUILD"
@@ -33,6 +39,7 @@ echo "==> Zipping $ZIP_NAME"
 
 (
   cd "$DIST"
+  unzip -p "$ZIP_NAME" config/soar_policy.json | cmp - "$ROOT/config/soar_policy.json"
   sha256sum "$ZIP_NAME" > SHA256SUMS
 )
 

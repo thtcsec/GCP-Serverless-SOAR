@@ -1,12 +1,16 @@
-# GCP Serverless SOAR migration from v2 to v3.0.0-rc.1
+# GCP Serverless SOAR migration from v2 to v3.0.0
 
-This release candidate changes infrastructure inputs, permissions and event delivery. Use an isolated sandbox first. Keep the v2 deployment available while testing.
+This release changes infrastructure inputs, permissions and event delivery. Use an isolated sandbox first. Keep the v2 deployment available while testing.
+
+### Upgrading from RC1
+
+Provision service-specific KMS keys and an access-log destination before planning. Review permanent retention locks separately. No live deployment was verified. Verify the new checksum and inspect `config/soar_policy.json` inside the archive. The responder and integration Terraform archives now include the same runtime policy as the release ZIP. Replay representative events with your protected resource names and inspect approval decisions. Keep the previous artifact and policy together for rollback.
 
 ## 1. Preserve the current deployment
 
 Record the active revision, resource IDs, backend, workspace and region. Back up state securely. Keep pending approvals and event records intact. Reconcile any existing infrastructure missing from state before planning. Do not run the legacy deployment scripts for a preview. They can apply changes.
 
-Download `soar-function-v3.0.0-rc.1.zip` and `SHA256SUMS` from the same release. In the download directory run `sha256sum -c SHA256SUMS` before extracting the archive.
+Download `soar-function-v3.0.0.zip` and `SHA256SUMS` from the same release. In the download directory run `sha256sum -c SHA256SUMS` before extracting the archive.
 
 ## 2. Prepare the project and artifacts
 

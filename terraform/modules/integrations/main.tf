@@ -63,6 +63,10 @@ data "archive_file" "integrations_zip" {
     }
   }
   source {
+    filename = "config/soar_policy.json"
+    content  = file("${path.module}/../../../config/soar_policy.json")
+  }
+  source {
     filename = "requirements.txt"
     content  = file("${path.module}/../../../src/requirements.txt")
   }

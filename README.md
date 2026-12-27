@@ -4,6 +4,12 @@
 
 # 🚀 AI-Driven Cloud Incident Response Engine (GCP)
 
+**[v3.0.0](https://github.com/thtcsec/GCP-Serverless-SOAR/releases/tag/v3.0.0)** · [Migration and rollback](MIGRATION_v3.md) · [Reproduce the benchmark](docs/BENCHMARK.md)
+
+Provision service-specific KMS keys and an access-log destination before planning. Review permanent retention locks separately. No live deployment was verified.
+
+On 6,000 synthetic inputs, scorer recall rose from 83.72% to 85.91% and false positives rose from 308 to 325. All 1,000 replay checks passed locally. See the benchmark for assumptions and limits.
+
 ![Release](https://img.shields.io/github/v/release/thtcsec/GCP-Serverless-SOAR?display_name=tag)
 
 > **Unified pipeline:** All events flow through `handlers.handle_event()` → `IncidentPipeline`.

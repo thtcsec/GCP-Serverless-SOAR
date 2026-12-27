@@ -5,6 +5,21 @@ All notable changes to **GCP Serverless SOAR** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-27
+
+Read the [migration guide](https://github.com/thtcsec/GCP-Serverless-SOAR/blob/v3.0.0/MIGRATION_v3.md) before upgrading from v2 or RC1. Provision service-specific KMS keys and an access-log destination before planning. Review permanent retention locks separately. No live deployment was verified.
+
+### Changes since v2
+
+- Require analyst review for critical findings. Scope correlation by entity and time, guard against duplicate delivery and enforce approval deadlines.
+- Use internal ingress, dedicated Eventarc and integration identities, and scoped secret access. Support SCC export envelopes.
+
+### Final hardening since RC1
+
+- Reject invalid numeric scoring inputs and ignore padded placeholder identities. Trim protected resource and action names before matching.
+- Bundle the reviewed runtime policy and verify its bytes before publishing. The responder and integration Terraform archives now include the same runtime policy as the release ZIP.
+- Publish [reproducible component measurements](https://github.com/thtcsec/GCP-Serverless-SOAR/blob/v3.0.0/docs/BENCHMARK.md), including the increase in false positives. Live end-to-end execution and rollback remain unverified.
+
 ## [3.0.0-rc.1] - 2026-12-26
 
 **Release candidate for sandbox evaluation.** Read the [v2 to v3 migration guide](https://github.com/thtcsec/GCP-Serverless-SOAR/blob/v3.0.0-rc.1/MIGRATION_v3.md) before changing infrastructure.
